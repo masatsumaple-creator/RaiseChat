@@ -23,6 +23,8 @@ function channel(id: string, name: string, extra: Partial<ChannelResponse> = {})
     isDefault: false,
     createdBy: 'u9',
     peer: null,
+    unreadCount: 0,
+    mentionCount: 0,
     ...extra,
   };
 }
