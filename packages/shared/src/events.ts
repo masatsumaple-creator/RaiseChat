@@ -55,6 +55,8 @@ export interface ServerToClientEvents {
   'workspace:removed': (payload: { workspaceId: string }) => void;
   /** キック。ws ルームへ(メンバー一覧から外す) */
   'member:removed': (payload: { workspaceId: string; userId: string }) => void;
+  /** チャンネルの削除(FR-303)。パブリックは ws ルームへ、プライベートは ch ルームへ。クライアントは、サイドバーから外す */
+  'channel:deleted': (payload: { channelId: string; workspaceId: string }) => void;
   'member:joined': (payload: { workspaceId: string; member: MemberResponse }) => void;
   'channel:created': (channel: ChannelResponse) => void;
   'channel:added': (channel: ChannelResponse) => void;

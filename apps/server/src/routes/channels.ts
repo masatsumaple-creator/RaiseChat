@@ -19,10 +19,13 @@ import { channelMembers, channels, memberships, users } from '../db/schema';
 import { AppError, parseWith } from '../errors';
 import { avatarUrlFor } from '../profile/avatar';
 import { chRoom, userRoom, wsRoom, type Realtime } from '../realtime/realtime';
+import { channelLockKey } from './messages';
 
 export interface ChannelRouteDeps {
   db: Db;
   realtime: Realtime;
+  /** 添付の削除を、キューに積んだあとに、実体の削除を、すぐに試す。失敗しても、キューに残る */
+  onStorageDeletionQueued?: () => void;
 }
 
 const notFound = () => new AppError(404, 'not_found', '見つかりません。');
@@ -119,7 +122,7 @@ const membersQuerySchema = z.object({
 });
 
 export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDeps): void {
-  const { db, realtime } = deps;
+  const { db, realtime, onStorageDeletionQueued } = deps;
 
   /** チャンネルに加わった人の全ソケットを、ch ルームに参加させ(先に更新)、本人と参加者に知らせる(設計書 §6.3) */
   async function announceJoined(
@@ -412,6 +415,78 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
       realtime.leaveUser(userId, [chRoom(channel.id)]);
       realtime.emit(userRoom(userId), 'channel:left', { channelId: channel.id });
       realtime.emit(chRoom(channel.id), 'channel:member-left', { channelId: channel.id, userId });
+      return reply.status(204).send();
+    },
+  );
+
+  // FR-303: チャンネルの削除(オーナーのみ)。判定の順序は、設計書 §4.4。
+  // 1 つのトランザクションで、チャンネルの行を削除する(ChannelMember・ThreadMember・メッセージ・返信・リアクション・
+  // メンション・添付が、連鎖して消え、添付の実体は、トリガで、削除キューに積まれる)
+  app.delete<{ Params: { ch: string } }>(
+    '/api/channels/:ch',
+    { preHandler: requireUser(db) },
+    async (request, reply) => {
+      const me = authOf(request).user.id;
+      const parsed = channelIdSchema.safeParse(request.params.ch);
+      if (!parsed.success) throw notFound();
+
+      // (1) チャンネルが存在しない → 404
+      const [channel] = await db.select().from(channels).where(eq(channels.id, parsed.data));
+      if (!channel) throw notFound();
+
+      const [membership] = await db
+        .select({ role: memberships.role, status: memberships.status })
+        .from(memberships)
+        .where(and(eq(memberships.workspaceId, channel.workspaceId), eq(memberships.userId, me)));
+      const [mine] = await db
+        .select({ one: sql<number>`1` })
+        .from(channelMembers)
+        .where(and(eq(channelMembers.channelId, channel.id), eq(channelMembers.userId, me)));
+      const isParticipant = mine !== undefined;
+      const isActive = membership?.status === 'active';
+      const isOwner = isActive && membership.role === 'owner';
+
+      if (!isOwner) {
+        // (2) オーナーでない: 参加者、または、パブリックで active なメンバーなら、存在を知っているので 403。
+        // それ以外(非参加のプライベート・DM、別のワークスペース、kicked)は、存在を隠して 404
+        if (isParticipant || (channel.type === 'public' && isActive)) {
+          throw new AppError(403, 'forbidden', 'この操作は、オーナーだけが行えます。');
+        }
+        throw notFound();
+      }
+      // (3) オーナーで、DM → 参加者なら 400、非参加なら 404(DM の存在を隠す)
+      if (channel.type === 'dm') {
+        if (isParticipant) {
+          throw new AppError(400, 'cannot_delete', 'DM は、削除できません。');
+        }
+        throw notFound();
+      }
+      // (4) 既定チャンネル(general)→ 400
+      if (channel.isDefault) {
+        throw new AppError(400, 'cannot_delete', '既定のチャンネルは、削除できません。');
+      }
+
+      // (5) 削除する。同じチャンネルへの、投稿と同じ advisory lock を取って、投稿の途中と、順序を決める
+      const deleted = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${channelLockKey(channel.id)})`);
+        const rows = await tx
+          .delete(channels)
+          .where(eq(channels.id, channel.id))
+          .returning({ id: channels.id });
+        return rows.length > 0;
+      });
+      // 同時に、すでに削除された
+      if (!deleted) throw notFound();
+
+      // 先に通知してから(全員を外すと、誰にも届かないため)、全員を ch ルームから外す(§6.3)。
+      // パブリックは ws ルーム、プライベートは ch ルームへ
+      realtime.emit(
+        channel.type === 'public' ? wsRoom(channel.workspaceId) : chRoom(channel.id),
+        'channel:deleted',
+        { channelId: channel.id, workspaceId: channel.workspaceId },
+      );
+      realtime.closeRoom(chRoom(channel.id));
+      onStorageDeletionQueued?.();
       return reply.status(204).send();
     },
   );

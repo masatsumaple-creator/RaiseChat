@@ -137,7 +137,7 @@ export function buildApp({
   });
 
   registerWorkspaceRoutes(app, { db, realtime });
-  registerChannelRoutes(app, { db, realtime });
+  registerChannelRoutes(app, { db, realtime, onStorageDeletionQueued: kickStorageDeletions });
   registerKickRoutes(app, { db, realtime });
   registerMessageRoutes(app, {
     db,
