@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { ZodError, type ZodType } from 'zod';
+import { isForeignKeyViolation } from './db/errors';
 
 /**
  * API のエラー(設計書 §4.3)。HTTP ステータスと、code と message を持つ JSON で返す。
@@ -64,6 +65,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
     if (error instanceof ZodError) {
       const e = validationError(error);
       return reply.status(e.status).send({ code: e.code, message: e.message });
+    }
+
+    // 削除と同時の操作で、参照先(チャンネル・メッセージ)が、すでにない: 存在しないものとして 404 にする
+    if (isForeignKeyViolation(error)) {
+      return reply.status(404).send(STATUS_DEFAULTS[404]);
     }
 
     // Fastify 自身が出す 4xx(不正な JSON、大きすぎる本文など)。内部の文面は返さない

@@ -204,6 +204,15 @@ export class Realtime {
     this.guard([userId], 'join', () => void this.io.in(userRoom(userId)).socketsJoin(rooms));
   }
 
+  /** ルームの全員を、ルームから外す(チャンネルの削除のあと。先に、通知を送ってから呼ぶ。設計書 §6.3) */
+  closeRoom(room: string): void {
+    try {
+      this.io.in(room).socketsLeave(room);
+    } catch (error) {
+      this.logger.error({ err: error, room }, 'ルームを閉じるのに失敗');
+    }
+  }
+
   /** そのユーザーの全ソケットを、ルームから外す */
   leaveUser(userId: string, rooms: string[]): void {
     this.guard([userId], 'leave', () => void this.io.in(userRoom(userId)).socketsLeave(rooms));
