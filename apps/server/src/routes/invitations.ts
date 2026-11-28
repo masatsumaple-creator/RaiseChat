@@ -1,3 +1,4 @@
+import { addChannelMember } from '../channels/members';
 import {
   createInvitationSchema,
   type InvitationAcceptResponse,
@@ -14,14 +15,7 @@ import { authOf, requireUser } from '../auth/guards';
 import { generateSessionToken, hashToken } from '../auth/tokens';
 import { requireOwner, workspaceOf } from '../auth/workspace-guards';
 import type { Db } from '../db/client';
-import {
-  channelMembers,
-  channels,
-  invitations,
-  memberships,
-  users,
-  workspaces,
-} from '../db/schema';
+import { channels, invitations, memberships, users, workspaces } from '../db/schema';
 import { AppError, parseWith } from '../errors';
 import { avatarUrlFor } from '../profile/avatar';
 import { rateLimitedError, type RateLimiter } from '../rate-limit';
@@ -297,10 +291,7 @@ export function registerInvitationRoutes(app: FastifyInstance, deps: InvitationR
               and(eq(channels.workspaceId, invitation.workspaceId), eq(channels.isDefault, true)),
             );
           if (general) {
-            await tx
-              .insert(channelMembers)
-              .values({ channelId: general.id, userId })
-              .onConflictDoNothing();
+            await addChannelMember(tx, general.id, userId);
           }
 
           return {

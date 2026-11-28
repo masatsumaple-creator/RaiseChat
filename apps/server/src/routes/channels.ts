@@ -19,6 +19,8 @@ import { channelMembers, channels, memberships, users } from '../db/schema';
 import { AppError, parseWith } from '../errors';
 import { avatarUrlFor } from '../profile/avatar';
 import { chRoom, userRoom, wsRoom, type Realtime } from '../realtime/realtime';
+import { addChannelMember } from '../channels/members';
+import { loadChannelCounts } from '../channels/unread';
 import { channelLockKey } from './messages';
 
 export interface ChannelRouteDeps {
@@ -56,6 +58,8 @@ function toChannelResponse(row: ChannelRow, peer: DmPeer | null = null): Channel
     isDefault: row.isDefault,
     createdBy: row.createdBy,
     peer,
+    unreadCount: 0,
+    mentionCount: 0,
   };
 }
 
@@ -156,7 +160,7 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
             .insert(channels)
             .values({ workspaceId, type, name, createdBy: userId })
             .returning();
-          await tx.insert(channelMembers).values({ channelId: row!.id, userId });
+          await addChannelMember(tx, row!.id, userId);
           return row!;
         });
         const body = toChannelResponse(created);
@@ -243,10 +247,8 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
             .insert(channels)
             .values({ workspaceId, type: 'dm', name: null, createdBy: null, dmKey })
             .returning();
-          await tx.insert(channelMembers).values([
-            { channelId: row!.id, userId: me },
-            { channelId: row!.id, userId: targetId },
-          ]);
+          await addChannelMember(tx, row!.id, me);
+          await addChannelMember(tx, row!.id, targetId);
           return row!;
         });
       } catch (error) {
@@ -314,7 +316,15 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
         userId,
         rows.filter((r) => r.type === 'dm').map((r) => r.id),
       );
-      return rows.map((r) => toChannelResponse(r, peers.get(r.id) ?? null));
+      // 参加中のものだけ、未読数とメンション数を数える(未参加のパブリックの一覧は、0)
+      const counts = query.joinable
+        ? new Map()
+        : await loadChannelCounts(db, userId, { workspaceId });
+      return rows.map((r) => ({
+        ...toChannelResponse(r, peers.get(r.id) ?? null),
+        unreadCount: counts.get(r.id)?.unreadCount ?? 0,
+        mentionCount: counts.get(r.id)?.mentionCount ?? 0,
+      }));
     },
   );
 
@@ -378,15 +388,11 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
         if (!(await isActiveMember(tx, row.channel.workspaceId, userId))) {
           throw new AppError(403, 'forbidden', 'このワークスペースは、利用できません。');
         }
-        return tx
-          .insert(channelMembers)
-          .values({ channelId: row.channel.id, userId })
-          .onConflictDoNothing()
-          .returning({ userId: channelMembers.userId });
+        return addChannelMember(tx, row.channel.id, userId);
       });
       const body = toChannelResponse(row.channel);
       // 新しく参加したときだけ、ルームを更新して(先に更新)、通知する(設計書 §6.3)
-      if (inserted.length > 0) {
+      if (inserted) {
         await announceJoined(row.channel.id, userId, body);
       }
       return body;
@@ -607,13 +613,9 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
             '招待できるのは、同じワークスペースのメンバーだけです。',
           );
         }
-        return tx
-          .insert(channelMembers)
-          .values({ channelId: channel.id, userId: targetId })
-          .onConflictDoNothing()
-          .returning({ userId: channelMembers.userId });
+        return addChannelMember(tx, channel.id, targetId);
       });
-      if (inserted.length > 0) {
+      if (inserted) {
         await announceJoined(channel.id, targetId, toChannelResponse(channel));
       }
       return reply.status(204).send();

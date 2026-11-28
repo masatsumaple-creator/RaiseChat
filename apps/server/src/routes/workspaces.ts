@@ -1,3 +1,4 @@
+import { addChannelMember } from '../channels/members';
 import {
   createWorkspaceSchema,
   type MemberResponse,
@@ -9,7 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { authOf, requireUser } from '../auth/guards';
 import { requireMember, workspaceOf } from '../auth/workspace-guards';
 import type { Db } from '../db/client';
-import { channelMembers, channels, memberships, users, workspaces } from '../db/schema';
+import { channels, memberships, users, workspaces } from '../db/schema';
 import { parseWith } from '../errors';
 import { avatarUrlFor } from '../profile/avatar';
 import { chRoom, userRoom, wsRoom, type Realtime } from '../realtime/realtime';
@@ -70,7 +71,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: WorkspaceRou
             isDefault: true,
           })
           .returning({ id: channels.id });
-        await tx.insert(channelMembers).values({ channelId: general!.id, userId });
+        await addChannelMember(tx, general!.id, userId);
         return { workspace: created!, generalId: general!.id };
       });
 

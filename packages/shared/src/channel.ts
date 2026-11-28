@@ -53,6 +53,23 @@ export interface ChannelResponse {
   createdBy: string | null;
   /** DM なら、呼び出した人から見た相手。DM 以外は null */
   peer: DmPeer | null;
+  /** 未読のトップレベルのメッセージの数(自分の投稿・削除済み・返信を除く。FR-401)。一覧の取得(GET /workspaces/:ws/channels)でだけ、実際の数が入る */
+  unreadCount: number;
+  /** 未読の、自分宛のメンションの数(トップレベルとスレッドの返信の両方。FR-402)。unreadCount と同じ */
+  mentionCount: number;
+}
+
+/** POST /channels/:ch/read の本文(FR-401)。既読にする、トップレベルのメッセージの ID */
+export const markReadSchema = z.strictObject({
+  messageId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+export type MarkReadRequest = z.infer<typeof markReadSchema>;
+
+/** POST /channels/:ch/read の応答。更新後の既読位置と、数 */
+export interface MarkReadResponse {
+  lastReadMessageId: number;
+  unreadCount: number;
+  mentionCount: number;
 }
 
 /** オーナーの管理一覧(GET /workspaces/:ws/channels/admin)。内容は見せず、名前だけ */

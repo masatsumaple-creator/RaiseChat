@@ -13,6 +13,16 @@ export interface UserUpdatedPayload {
   avatarUrl: string | null;
 }
 
+/** read:updated のペイロード(チャンネルの既読。スレッドの既読は、T33 で足す) */
+export interface ReadUpdatedPayload {
+  kind: 'channel';
+  channelId: string;
+  workspaceId: string;
+  lastReadMessageId: number;
+  unreadCount: number;
+  mentionCount: number;
+}
+
 /** reaction:added / reaction:removed のペイロード */
 export interface ReactionEventPayload extends ReactionSummary {
   messageId: number;
@@ -57,6 +67,8 @@ export interface ServerToClientEvents {
   'member:removed': (payload: { workspaceId: string; userId: string }) => void;
   /** チャンネルの削除(FR-303)。パブリックは ws ルームへ、プライベートは ch ルームへ。クライアントは、サイドバーから外す */
   'channel:deleted': (payload: { channelId: string; workspaceId: string }) => void;
+  /** 既読位置の更新(自分の user ルームへ。別のタブ・端末の表示を同期する。FR-401)。更新後の数つき */
+  'read:updated': (payload: ReadUpdatedPayload) => void;
   'member:joined': (payload: { workspaceId: string; member: MemberResponse }) => void;
   'channel:created': (channel: ChannelResponse) => void;
   'channel:added': (channel: ChannelResponse) => void;

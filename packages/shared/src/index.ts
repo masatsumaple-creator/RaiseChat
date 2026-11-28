@@ -17,6 +17,7 @@ export {
   addChannelMemberSchema,
   createChannelSchema,
   createDmSchema,
+  markReadSchema,
 } from './channel';
 export type {
   AddChannelMemberRequest,
@@ -27,6 +28,8 @@ export type {
   CreateChannelRequest,
   CreateDmRequest,
   DmPeer,
+  MarkReadRequest,
+  MarkReadResponse,
 } from './channel';
 export {
   ATTACHMENT_MAX_FILES,
@@ -51,6 +54,7 @@ export type {
 export type {
   ClientToServerEvents,
   ReactionEventPayload,
+  ReadUpdatedPayload,
   ServerToClientEvents,
   UserUpdatedPayload,
 } from './events';

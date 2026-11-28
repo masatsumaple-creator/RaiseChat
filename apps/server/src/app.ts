@@ -11,6 +11,7 @@ import { registerChannelRoutes } from './routes/channels';
 import { registerKickRoutes } from './routes/kick';
 import { registerInvitationRoutes } from './routes/invitations';
 import { registerMessageRoutes } from './routes/messages';
+import { registerReadRoutes } from './routes/read';
 import { registerSearchRoutes } from './routes/search';
 import { registerThreadRoutes } from './routes/threads';
 import { registerReactionRoutes } from './routes/reactions';
@@ -139,6 +140,7 @@ export function buildApp({
   registerWorkspaceRoutes(app, { db, realtime });
   registerChannelRoutes(app, { db, realtime, onStorageDeletionQueued: kickStorageDeletions });
   registerKickRoutes(app, { db, realtime });
+  registerReadRoutes(app, { db, realtime });
   registerMessageRoutes(app, {
     db,
     realtime,
