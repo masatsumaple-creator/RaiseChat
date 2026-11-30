@@ -56,6 +56,23 @@ export const loginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
+/**
+ * POST /auth/recover の本文(FR-005)。ユーザー名・リカバリーコード・新しいパスワード。
+ * ユーザー名とコードの形式は、ここでは検証しない(形式の違反と、認証の失敗を、見分けられないようにするため。ログインと同じ)。
+ * 新しいパスワードは、登録と同じ基準(8〜128 文字)。この検証は、コードを確かめる前で、コードを消費しない。
+ */
+export const recoverRequestSchema = z.object({
+  username: z.string().min(1).max(64),
+  recoveryCode: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+});
+export type RecoverRequest = z.infer<typeof recoverRequestSchema>;
+
+/** POST /auth/recover の応答。新しいリカバリーコードは、この応答でだけ返す(古いコードは、使えなくなる) */
+export interface RecoverResponse {
+  recoveryCode: string;
+}
+
 /** 表示名・ステータスの上限(設計書 §2。DB の CHECK と同じ。コードポイント数) */
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 export const STATUS_TEXT_MAX_LENGTH = 100;
