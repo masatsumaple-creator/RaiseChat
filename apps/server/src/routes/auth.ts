@@ -14,7 +14,7 @@ import { isUniqueViolation } from '../db/errors';
 import { AppError, parseWith } from '../errors';
 import type { Realtime } from '../realtime/realtime';
 import { rateLimitedError, rateLimitGuard, type RateLimiter } from '../rate-limit';
-import { SESSION_COOKIE_NAME, sessionCookieOptions } from '../session-cookie';
+import { SESSION_COOKIE_NAME, clearedCookieOptions, sessionCookieOptions } from '../session-cookie';
 
 export interface AuthRouteDeps {
   db: Db;
@@ -187,7 +187,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     deps.realtime.disconnectUser(user.id);
     deps.recoverPairLimiter.reset(pairKey);
     // この要求に、(再設定された)ユーザーのセッションの Cookie が付いていても、消しておく
-    void reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    void reply.clearCookie(SESSION_COOKIE_NAME, clearedCookieOptions(config));
     const body: RecoverResponse = { recoveryCode: newRecoveryCode };
     return body;
   });
@@ -197,7 +197,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     await db.delete(sessions).where(eq(sessions.tokenHash, authOf(request).tokenHash));
     // そのセッションのソケットだけを切断する(他の端末のセッションの接続は、そのまま)
     deps.realtime.disconnectSession(authOf(request).tokenHash);
-    void reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    void reply.clearCookie(SESSION_COOKIE_NAME, clearedCookieOptions(config));
     return reply.status(204).send();
   });
 
