@@ -9,6 +9,9 @@ function splitList(value: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/** 本番で、必ず設定する環境変数(開発用の既定値を、本番に持ち込まないため) */
+export const PRODUCTION_REQUIRED = ['DATABASE_URL', 'ALLOWED_ORIGIN', 'STORAGE_DIR'] as const;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -23,6 +26,8 @@ const envSchema = z.object({
   /** アップロードされたファイルの保存先(ローカルディスク。設計書 §1)。相対パスは、起動した場所から */
   STORAGE_DIR: z.string().min(1).default('./storage'),
   /** 登録の回数の上限(同じ接続元から、15 分あたり)。既定は 10。E2E テストが、多くのユーザーを作るために、引き上げる */
+  /** 画面のビルド(apps/web の dist)の場所。未設定なら、本番だけ、既定の場所(apps/web/dist)から配信する */
+  WEB_DIST_DIR: z.string().min(1).optional(),
   REGISTER_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
 });
 
@@ -35,6 +40,8 @@ export interface Config {
   trustedProxies: string[];
   storageDir: string;
   registerRateLimit: number;
+  /** 画面のビルドの場所(WEB_DIST_DIR)。未設定なら undefined */
+  webDistDir: string | undefined;
   isProduction: boolean;
 }
 
@@ -52,6 +59,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   const e = parsed.data;
 
+  // 本番では、開発用の既定値に頼らない。必須のものが欠けていたら、まとめて、分かりやすく知らせる
+  if (e.NODE_ENV === 'production') {
+    const missing = PRODUCTION_REQUIRED.filter((name) => !env[name]?.trim());
+    if (missing.length > 0) {
+      throw new Error(
+        `環境変数が不足しています(本番で必須): ${missing.join(', ')}。README の「本番の環境変数」を参照してください`,
+      );
+    }
+  }
+
   const allowedOrigins = splitList(e.ALLOWED_ORIGIN).map((origin) => {
     let url: URL;
     try {
@@ -66,6 +83,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     }
     return url.origin;
   });
+  if (e.NODE_ENV === 'production') {
+    // Cookie の Secure 属性・HSTS は、HTTPS を前提とする。http は、手元の確認(localhost)だけ
+    const insecure = allowedOrigins.filter((origin) => {
+      const url = new URL(origin);
+      return (
+        url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      );
+    });
+    if (insecure.length > 0) {
+      throw new Error(
+        '環境変数が不正です: 本番の ALLOWED_ORIGIN は、https のオリジンにしてください',
+      );
+    }
+  }
   if (allowedOrigins.length === 0) {
     throw new Error('環境変数が不正です: ALLOWED_ORIGIN が空です');
   }
@@ -78,6 +109,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trustedProxies: splitList(e.TRUSTED_PROXIES),
     storageDir: e.STORAGE_DIR,
     registerRateLimit: e.REGISTER_RATE_LIMIT,
+    webDistDir: e.WEB_DIST_DIR,
     isProduction: e.NODE_ENV === 'production',
   };
 }

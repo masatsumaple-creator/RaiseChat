@@ -11,3 +11,6 @@ coverage/
 # Playwright の出力
 test-results/
 playwright-report/
+# バックアップ(DB のダンプ)
+/backups/
+/apps/server/backups/

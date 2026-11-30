@@ -49,6 +49,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # バックアップ・復元のテスト(pg_dump・pg_restore)に使う。サーバー(PostgreSQL 16)と同じ系列のクライアント
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_dump --version
+
       # 依存の脆弱性(重大度が、高以上)。失敗したら、更新するか、理由つきで許容する(docs/security.md)
       - name: Audit
         run: pnpm audit --audit-level high

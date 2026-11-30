@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError, type ZodType } from 'zod';
 import { isForeignKeyViolation } from './db/errors';
 
@@ -73,14 +73,22 @@ export function frameworkErrorBody(error: { statusCode?: number }): {
   return { status, body: STATUS_DEFAULTS[status] ?? STATUS_DEFAULTS[400]! };
 }
 
+/** 404(存在を隠す、共通の本文)を返す */
+export function sendNotFound(reply: FastifyReply) {
+  return reply.status(404).send(STATUS_DEFAULTS[404]);
+}
+
 /** multipart の解析(busboy)が、壊れた入力に対して投げる Error の文面 */
 const MALFORMED_MULTIPART =
   /^(Multipart: |Unexpected end of (multipart data|form)|Malformed part header|Part terminated early|Malformed urlencoded form|Missing Content-Type)/;
 
 /** Fastify に、エラー形式(§4.3)と、404 の応答を設定する */
-export function registerErrorHandling(app: FastifyInstance): void {
-  app.setNotFoundHandler((_request, reply) => {
-    return reply.status(404).send(STATUS_DEFAULTS[404]);
+export function registerErrorHandling(
+  app: FastifyInstance,
+  notFoundHandler?: (request: FastifyRequest, reply: FastifyReply) => unknown,
+): void {
+  app.setNotFoundHandler((request, reply) => {
+    return notFoundHandler ? notFoundHandler(request, reply) : sendNotFound(reply);
   });
 
   app.setErrorHandler((error: FastifyError | AppError | ZodError, request, reply) => {
