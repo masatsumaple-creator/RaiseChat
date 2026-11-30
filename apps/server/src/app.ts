@@ -119,6 +119,9 @@ export function buildApp({
     // ログインは、同じ接続元とユーザー名の組で 15 分に 5 回、同じ接続元全体で 15 分に 30 回まで(FR-005 と同じ基準)
     loginPairLimiter: new RateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 }),
     loginIpLimiter: new RateLimiter({ limit: 30, windowMs: 15 * 60 * 1000 }),
+    // 再設定も、同じ基準(FR-005): 接続元とユーザー名の組で 15 分に 5 回、接続元の全体で 15 分に 30 回まで
+    recoverPairLimiter: new RateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 }),
+    recoverIpLimiter: new RateLimiter({ limit: 30, windowMs: 15 * 60 * 1000 }),
   });
 
   // 実体の削除を、すぐに試す。失敗しても、削除キューに残り、定期処理で再試行される

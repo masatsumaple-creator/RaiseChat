@@ -1,6 +1,6 @@
-import type { MeResponse, RegisterResponse } from '@raisechat/shared';
-import { loginRequestSchema, registerRequestSchema } from '@raisechat/shared';
-import { eq, sql } from 'drizzle-orm';
+import type { MeResponse, RecoverResponse, RegisterResponse } from '@raisechat/shared';
+import { loginRequestSchema, recoverRequestSchema, registerRequestSchema } from '@raisechat/shared';
+import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config';
 import type { Db } from '../db/client';
@@ -26,11 +26,19 @@ export interface AuthRouteDeps {
   loginPairLimiter: RateLimiter;
   /** ログインの試行を、接続元ごとに制限する(ユーザー名を変えながらの総当たりを防ぐ) */
   loginIpLimiter: RateLimiter;
+  /** パスワードの再設定の試行を、接続元とユーザー名の組ごとに制限する(FR-005。ユーザー名だけでは、制限しない) */
+  recoverPairLimiter: RateLimiter;
+  /** 再設定の試行を、接続元ごとに制限する(ユーザー名を変えながらの総当たりを防ぐ) */
+  recoverIpLimiter: RateLimiter;
 }
 
 /** ログインの失敗は、ユーザー名の有無・パスワードの違いを問わず、同じ応答にする(FR-002) */
 const invalidCredentials = () =>
   new AppError(401, 'invalid_credentials', 'ユーザー名またはパスワードが正しくありません。');
+
+/** 再設定の失敗は、ユーザー名の有無・コードの違いを問わず、同じ応答にする(FR-005) */
+const invalidRecovery = () =>
+  new AppError(401, 'invalid_recovery', 'ユーザー名またはリカバリーコードが正しくありません。');
 
 /** 自分のプロフィールの、応答の形。パスワードやリカバリーコードのハッシュは、含めない */
 export function toMe(user: SessionUser): MeResponse {
@@ -122,6 +130,66 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const token = await createSession(db, user.id);
     void reply.setCookie(SESSION_COOKIE_NAME, token, sessionCookieOptions(config));
     return toMe(user);
+  });
+
+  // FR-005: パスワードの再設定(ログインなしで、ユーザー自身が、リカバリーコードで行う)。
+  // 成功したら、パスワードとコードのハッシュを、同じトランザクションで更新し(古いコードは、使えなくなる)、
+  // そのユーザーの全セッションを削除し、全ソケットを切断して、新しいコードを一度だけ返す
+  app.post('/api/auth/recover', async (request, reply) => {
+    // 新しいパスワードの検証は、コードを確かめる前に行う。形式の誤りでは、コードは消費されない(再試行できる)
+    const { username, recoveryCode, newPassword } = parseWith(recoverRequestSchema, request.body);
+
+    // 試行は、コードを確かめる前に数える(同時に送られた推測で、上限を超えないように)。
+    // 組のキーは、成功すると消す。接続元のキーは、成功しても消さない
+    const pairKey = `recover:${request.ip}:${username.toLowerCase()}`;
+    const ipKey = `recover-ip:${request.ip}`;
+    if (!deps.recoverIpLimiter.consume(ipKey)) {
+      throw rateLimitedError(deps.recoverIpLimiter.retryAfterSeconds(ipKey));
+    }
+    if (!deps.recoverPairLimiter.consume(pairKey)) {
+      throw rateLimitedError(deps.recoverPairLimiter.retryAfterSeconds(pairKey));
+    }
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(sql`lower(${users.username})`, username.toLowerCase()))
+      .limit(1);
+
+    // 存在しないユーザーでも、ハッシュの検証を 1 回行い、処理時間でユーザーの有無が分からないようにする
+    const normalized = normalizeRecoveryCode(recoveryCode);
+    const ok = user
+      ? await verifySecret(user.recoveryCodeHash, normalized)
+      : await verifyAgainstDummy(normalized);
+    if (!user || !ok) throw invalidRecovery();
+
+    const newRecoveryCode = generateRecoveryCode();
+    const [passwordHash, recoveryCodeHash] = await Promise.all([
+      hashSecret(newPassword),
+      hashSecret(normalizeRecoveryCode(newRecoveryCode)),
+    ]);
+
+    const replaced = await db.transaction(async (tx) => {
+      // 確かめたコードのハッシュのままのときだけ更新する(条件つきの更新)。同時に、同じコードで 2 回
+      // 再設定されても、片方だけが成功する(あとの方は、すでに、新しいコードになっていて、条件に合わない)
+      const updated = await tx
+        .update(users)
+        .set({ passwordHash, recoveryCodeHash })
+        .where(and(eq(users.id, user.id), eq(users.recoveryCodeHash, user.recoveryCodeHash)))
+        .returning({ id: users.id });
+      if (updated.length === 0) return false;
+      await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      return true;
+    });
+    if (!replaced) throw invalidRecovery();
+
+    // コミットの後に、そのユーザーの全ソケットを切断する(全セッションが削除されたため。設計書 §6.3)
+    deps.realtime.disconnectUser(user.id);
+    deps.recoverPairLimiter.reset(pairKey);
+    // この要求に、(再設定された)ユーザーのセッションの Cookie が付いていても、消しておく
+    void reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    const body: RecoverResponse = { recoveryCode: newRecoveryCode };
+    return body;
   });
 
   // FR-003: ログアウト。現在のセッションだけを削除する(他の端末のセッションは、そのまま)

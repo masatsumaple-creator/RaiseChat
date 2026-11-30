@@ -8,6 +8,7 @@ export {
   loginRequestSchema,
   passwordSchema,
   profileUpdateSchema,
+  recoverRequestSchema,
   registerRequestSchema,
   usernameSchema,
 } from './auth';
@@ -96,5 +97,7 @@ export type {
   MeResponse,
   ProfileUpdate,
   RegisterRequest,
+  RecoverRequest,
+  RecoverResponse,
   RegisterResponse,
 } from './auth';
