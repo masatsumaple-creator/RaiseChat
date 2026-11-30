@@ -57,6 +57,17 @@ export interface ChannelResponse {
   unreadCount: number;
   /** 未読の、自分宛のメンションの数(トップレベルとスレッドの返信の両方。FR-402)。unreadCount と同じ */
   mentionCount: number;
+  /** 自分がミュートしているか(FR-403)。一覧の取得でだけ、実際の値が入る。ミュート中でも、unreadCount は、実際の数 */
+  muted: boolean;
+}
+
+/** PATCH /channels/:ch/me の本文(FR-403)。自分のミュートの設定・解除。余分な項目は、拒否する */
+export const setMutedSchema = z.strictObject({ muted: z.boolean() });
+export type SetMutedRequest = z.infer<typeof setMutedSchema>;
+
+/** PATCH /channels/:ch/me の応答 */
+export interface SetMutedResponse {
+  muted: boolean;
 }
 
 /** POST /channels/:ch/read の本文(FR-401)。既読にする、トップレベルのメッセージの ID */

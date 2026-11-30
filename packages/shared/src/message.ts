@@ -154,6 +154,8 @@ export interface ThreadSummary {
   rootAuthor: MessageAuthor | null;
   /** 削除済みでない返信の数 */
   replyCount: number;
+  /** そのチャンネルを、自分がミュートしているか(FR-403。「スレッド」のバッジから、除くため) */
+  channelMuted: boolean;
   /** 未読の返信の数(既読位置より新しく、自分以外が投稿した、削除済みでないもの) */
   unreadCount: number;
   /** 最新の返信の ID(並び順。返信がなければ null) */

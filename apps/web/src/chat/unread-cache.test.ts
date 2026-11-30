@@ -22,6 +22,7 @@ const channel = (id: string, unreadCount = 0, mentionCount = 0): ChannelResponse
   peer: null,
   unreadCount,
   mentionCount,
+  muted: false,
 });
 
 const thread = (
@@ -39,6 +40,7 @@ const thread = (
   replyCount: 1,
   unreadCount,
   lastReplyId,
+  channelMuted: false,
 });
 
 describe('チャンネルの未読数・メンション数(FR-401、402)', () => {

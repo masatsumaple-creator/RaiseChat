@@ -181,6 +181,7 @@ describe('POST /api/workspaces/:ws/channels(FR-202)', () => {
       peer: null,
       unreadCount: 0,
       mentionCount: 0,
+      muted: false,
     });
     expect(await isParticipant(res.json().id, owner)).toBe(true);
   });

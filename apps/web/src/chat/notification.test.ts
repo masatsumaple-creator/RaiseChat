@@ -18,6 +18,7 @@ const channel = (extra: Partial<ChannelResponse> = {}): ChannelResponse => ({
   peer: null,
   unreadCount: 0,
   mentionCount: 0,
+  muted: false,
   ...extra,
 });
 

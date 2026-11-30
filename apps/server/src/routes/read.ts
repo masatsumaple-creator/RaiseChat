@@ -214,6 +214,7 @@ export function registerReadRoutes(app: FastifyInstance, deps: ReadRouteDeps): v
       const rows = (await db.execute(sql`
         SELECT tm.root_message_id AS root_id,
                m.channel_id AS channel_id,
+               cm.muted AS channel_muted,
                c.type AS channel_type,
                c.name AS channel_name,
                m.body AS root_body,
@@ -240,6 +241,7 @@ export function registerReadRoutes(app: FastifyInstance, deps: ReadRouteDeps): v
         channel_id: string;
         channel_type: 'public' | 'private' | 'dm';
         channel_name: string | null;
+        channel_muted: boolean;
         root_body: string | null;
         author_id: string;
         author_username: string;
@@ -258,6 +260,7 @@ export function registerReadRoutes(app: FastifyInstance, deps: ReadRouteDeps): v
         channelId: r.channel_id,
         channelType: r.channel_type,
         channelName: r.channel_name,
+        channelMuted: r.channel_muted,
         peerName: peers.get(r.channel_id)?.displayName ?? null,
         rootBody: r.root_deleted ? null : r.root_body,
         rootAuthor: r.root_deleted
