@@ -54,7 +54,7 @@ declare module 'fastify' {
 /**
  * Fastify のアプリを組み立てる(起動はしない)。
  * - エラー形式(§4.3)、404
- * - Origin の検証(§4.1): GET 以外は、許可するオリジンと一致しなければ 403。ヘッダがない場合も拒否
+ * - Origin の検証(§4.1): 状態を変えるリクエスト(GET・HEAD・OPTIONS 以外)は、許可するオリジンと一致しなければ 403。ヘッダがない場合も拒否
  * - Cookie の読み書き、nosniff ヘッダ
  * - trustProxy(§4.1): 信頼するプロキシが設定されたときだけ、X-Forwarded-For を使う
  * - ログから、Cookie などの秘密を除く
