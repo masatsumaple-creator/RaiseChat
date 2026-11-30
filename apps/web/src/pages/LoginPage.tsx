@@ -54,6 +54,9 @@ export function LoginPage() {
         </button>
       </form>
       <p>
+        <Link to="/recover">パスワードを忘れた場合</Link>
+      </p>
+      <p>
         アカウントがない場合は、<Link to={withNext('/register', next)}>新規登録</Link>
       </p>
     </main>

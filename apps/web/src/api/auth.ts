@@ -2,6 +2,8 @@ import type {
   LoginRequest,
   MeResponse,
   ProfileUpdate,
+  RecoverRequest,
+  RecoverResponse,
   RegisterRequest,
   RegisterResponse,
 } from '@raisechat/shared';
@@ -12,6 +14,10 @@ export const register = (request: RegisterRequest) =>
 
 export const login = (request: LoginRequest) =>
   apiFetch<MeResponse>('/api/auth/login', { method: 'POST', json: request });
+
+/** パスワードの再設定(FR-005)。成功すると、新しいリカバリーコードが、一度だけ返る */
+export const recover = (request: RecoverRequest) =>
+  apiFetch<RecoverResponse>('/api/auth/recover', { method: 'POST', json: request });
 
 export const logout = () => apiFetch<void>('/api/auth/logout', { method: 'POST' });
 
