@@ -35,8 +35,6 @@ jobs:
 
     env:
       DATABASE_URL: postgres://raisechat:raisechat@localhost:5432/raisechat_test
-      # runner に、より新しい pg_dump が入っていると、サーバー(16)に、復元できないダンプになる。16 を使う
-      PG_BIN_DIR: /usr/lib/postgresql/16/bin
 
     steps:
       - uses: actions/checkout@v4
@@ -51,12 +49,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # バックアップ・復元のテスト(pg_dump・pg_restore)に使う。サーバー(PostgreSQL 16)と同じバージョンのクライアント(新しいクライアントのダンプは、古いサーバーに戻せない)
-      - name: Install PostgreSQL client
+      # バックアップ・復元のテスト(pg_dump・pg_restore)は、サービスの PostgreSQL 16 のコンテナの中のツールを使う
+      # (runner の pg_dump は、サーバーより新しいことがあり、そのダンプは、サーバー(16)に戻せない)
+      - name: Find the PostgreSQL container
         run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
-          /usr/lib/postgresql/16/bin/pg_dump --version
+          id=$(docker ps --filter ancestor=postgres:16 --format '{{.ID}}' | head -n1)
+          test -n "$id"
+          echo "PG_DOCKER_CONTAINER=$id" >> "$GITHUB_ENV"
+          docker exec "$id" pg_dump --version
 
       # 依存の脆弱性(重大度が、高以上)。失敗したら、更新するか、理由つきで許容する(docs/security.md)
       - name: Audit
