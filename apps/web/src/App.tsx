@@ -4,6 +4,7 @@ import { ChannelPage } from './pages/ChannelPage';
 import { BrowseChannelsPage, NewChannelPage, WorkspaceIndex } from './pages/ChannelForms';
 import { NewDmPage } from './pages/NewDmPage';
 import { SearchPage } from './pages/SearchPage';
+import { ThreadsPage } from './pages/ThreadsPage';
 import { HomePage, NewWorkspacePage } from './pages/HomePage';
 import { InvitationsPage } from './pages/InvitationsPage';
 import { InvitePage } from './pages/InvitePage';
@@ -41,6 +42,7 @@ export function App() {
             <Route path="channels/browse" element={<BrowseChannelsPage />} />
             <Route path="dms/new" element={<NewDmPage />} />
             <Route path="search" element={<SearchPage />} />
+            <Route path="threads" element={<ThreadsPage />} />
             <Route path="members" element={<WorkspaceHome />} />
             <Route path="invitations" element={<InvitationsPage />} />
           </Route>

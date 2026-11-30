@@ -1,10 +1,12 @@
-import type { MessageResponse } from '@raisechat/shared';
+import type { MessageResponse, ThreadSummary } from '@raisechat/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import {
   addReaction,
   deleteMessage,
   editMessage,
   listReplies,
+  markThreadRead,
   postReply,
   removeReaction,
   repliesKey,
@@ -14,6 +16,10 @@ import { useMe } from '../api/me';
 import { MessageComposer } from './MessageComposer';
 import { MessageItem } from './MessageItem';
 import { useCandidates, useChannelNames } from './MessageList';
+import { updateChannelLists } from './realtime';
+import { setChannelCounts, setThreadUnread } from './unread-cache';
+import { useTabVisible } from './useTabVisible';
+import { setOpenThread } from './view-state';
 import {
   addReply,
   allReplies,
@@ -52,6 +58,36 @@ export function ThreadPanel({
 
   const parent = query.data?.pages[0]?.parent;
   const replies = allReplies(query.data);
+  const visible = useTabVisible();
+  const markedRef = useRef(0);
+
+  // このパネルを開いている間は、そのスレッドの新しい返信を、未読に足さない(イベントの処理が、読む)
+  useEffect(() => {
+    setOpenThread(rootId);
+    return () => setOpenThread(null);
+  }, [rootId]);
+
+  // パネルを開いて、タブが見えているとき、見た中で最新の返信まで、既読にする(FR-401)。
+  // スレッドに参加していなくても、返信内の自分宛のメンションは、既読になる(FR-402)
+  const lastReplyId = replies.length > 0 ? replies[replies.length - 1]!.id : null;
+  useEffect(() => {
+    if (!visible || lastReplyId === null || lastReplyId <= markedRef.current) return;
+    const previous = markedRef.current;
+    markedRef.current = lastReplyId;
+    markThreadRead(rootId, lastReplyId).then(
+      (res) => {
+        queryClient.setQueriesData<ThreadSummary[]>({ queryKey: ['threads'] }, (threads) =>
+          setThreadUnread(threads, rootId, res.unreadCount),
+        );
+        updateChannelLists(queryClient, (list) =>
+          setChannelCounts(list, channelId, { mentionCount: res.mentionCount }),
+        );
+      },
+      () => {
+        if (markedRef.current === lastReplyId) markedRef.current = previous;
+      },
+    );
+  }, [rootId, channelId, lastReplyId, visible, queryClient]);
   const update = (fn: (data: RepliesData | undefined) => RepliesData | undefined) =>
     queryClient.setQueryData<RepliesData>(key, fn);
 

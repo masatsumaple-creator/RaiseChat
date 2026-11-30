@@ -210,3 +210,21 @@ td {
   background: #fef2f2;
   padding: 0 0.5em;
 }
+
+.unread {
+  font-weight: bold;
+}
+.badge {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 0.4em;
+  padding: 0 0.4em;
+  border-radius: 1em;
+  background: #6b7280;
+  color: #fff;
+  font-size: 0.75em;
+  text-align: center;
+}
+.badge-mention {
+  background: #dc2626;
+}
