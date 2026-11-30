@@ -5,7 +5,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { recover } from '../api/auth';
 import { ApiError, errorMessage } from '../api/client';
 
-/** 429 は、サーバーの文言より具体的に、しばらく待つよう案内する(FR-005。試行は 15 分に 5 回まで) */
+/**
+ * 429 は、サーバーの文言より具体的に、しばらく待つよう案内する
+ * (FR-005。試行は、接続元とユーザー名の組で 15 分に 5 回、接続元の全体で 15 分に 30 回まで)
+ */
 function recoverErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 429) {
     return '試行が多すぎます。15 分ほど待ってから、もう一度お試しください。';
@@ -73,7 +76,8 @@ export function RecoverPage() {
   const [confirm, setConfirm] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const mutation = useMutation({ mutationFn: recover });
+  // gcTime: 0 で、この画面を離れたら、結果(新しいリカバリーコード)を、メモリからも、すぐに捨てる
+  const mutation = useMutation({ mutationFn: recover, gcTime: 0 });
 
   if (mutation.isSuccess) return <NewRecoveryCodeStep code={mutation.data.recoveryCode} />;
 

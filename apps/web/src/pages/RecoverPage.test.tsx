@@ -17,8 +17,9 @@ function Where() {
 
 function renderRecover(routes: Record<string, Handler> = {}, path = '/recover') {
   const api = mockApi({ 'GET /api/me': () => apiError(401, 'unauthorized'), ...routes });
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <PendingRecoveryProvider>
         <MemoryRouter initialEntries={[path]}>
           <Where />
@@ -30,7 +31,7 @@ function renderRecover(routes: Record<string, Handler> = {}, path = '/recover') 
       </PendingRecoveryProvider>
     </QueryClientProvider>,
   );
-  return api;
+  return { ...api, client };
 }
 
 const fill = (values: {
@@ -198,6 +199,13 @@ describe('成功したあと(新しいリカバリーコード)', () => {
     expect(JSON.stringify({ ...window.localStorage })).not.toContain(NEW_CODE);
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(NEW_CODE);
     local.mockRestore();
+  });
+
+  it('画面を離れると、新しいコードは、メモリ上の記録(mutation の結果)からも、すぐに捨てられる', async () => {
+    const { client } = await succeed();
+    expect(client.getMutationCache().getAll()).toHaveLength(1);
+    cleanup();
+    await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(0));
   });
 
   it('画面を離れて、戻ると、コードは消えている(入力の画面に戻る)', async () => {
