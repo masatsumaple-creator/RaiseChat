@@ -20,3 +20,10 @@ export function sessionCookieOptions(config: Pick<Config, 'isProduction'>): Cook
     maxAge: SESSION_MAX_AGE_SECONDS,
   };
 }
+
+/** Cookie を消すときの属性(付けるときと同じ属性で、消す) */
+export function clearedCookieOptions(config: Pick<Config, 'isProduction'>): CookieSerializeOptions {
+  const options = { ...sessionCookieOptions(config) };
+  delete options.maxAge;
+  return options;
+}

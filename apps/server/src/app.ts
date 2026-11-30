@@ -19,6 +19,8 @@ import { registerProfileRoutes } from './routes/profile';
 import { registerWorkspaceRoutes } from './routes/workspaces';
 import { Realtime, type RealtimeOptions } from './realtime/realtime';
 import { processStorageDeletions } from './storage/deletion-queue';
+import { serializeError, serializeRequest } from './log-serializers';
+import { securityHeaders } from './security-headers';
 import { LocalDiskStorage, type Storage } from './storage/storage';
 
 /** 状態を変えない(CSRF の対象にならない)メソッド */
@@ -76,13 +78,20 @@ export function buildApp({
               ],
               censor: '[redacted]',
             },
+            serializers: { req: serializeRequest, err: serializeError },
             ...(logStream ? { stream: logStream } : {}),
           },
     frameworkErrors: (error, _request, reply) => {
       const { status, body } = frameworkErrorBody(error);
-      return (reply as { code(c: number): { send(b: never): unknown } })
-        .code(status)
-        .send(body as never);
+      // ルーティングの段階のエラーは、フック(onSend)を通らないため、セキュリティヘッダを、ここで付ける
+      const r = reply as {
+        header(name: string, value: string): unknown;
+        code(c: number): { send(b: never): unknown };
+      };
+      for (const [name, value] of Object.entries(securityHeaders(config, () => undefined))) {
+        r.header(name, value);
+      }
+      return r.code(status).send(body as never);
     },
     // 未設定なら false(ヘッダを無視して、接続元のアドレスを使う)
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
@@ -110,8 +119,13 @@ export function buildApp({
     }
   });
 
+  // セキュリティヘッダ(設計書 §13 T43)。全応答に付ける
   app.addHook('onSend', async (_request, reply) => {
-    void reply.header('x-content-type-options', 'nosniff');
+    for (const [name, value] of Object.entries(
+      securityHeaders(config, (name) => reply.getHeader(name)),
+    )) {
+      void reply.header(name, value);
+    }
   });
 
   app.get('/health', async () => ({ status: 'ok' }));
