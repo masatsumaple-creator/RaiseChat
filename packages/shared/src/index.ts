@@ -38,18 +38,22 @@ export {
   MESSAGE_BODY_MAX_LENGTH,
   MESSAGE_PAGE_SIZE,
   hasForbiddenControlChars,
+  markThreadReadSchema,
   messageListQuerySchema,
   postMessageSchema,
 } from './message';
 export type {
   AttachmentResponse,
   DeletedMessageResponse,
+  MarkThreadReadRequest,
+  MarkThreadReadResponse,
   MessageAuthor,
   MessageListItem,
   MessagePageResponse,
   MessageResponse,
   PostMessageRequest,
   ReplyPageResponse,
+  ThreadSummary,
 } from './message';
 export type {
   ClientToServerEvents,
