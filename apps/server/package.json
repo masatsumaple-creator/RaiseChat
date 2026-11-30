@@ -9,7 +9,9 @@
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/db/migrate.ts",
     "dev": "node --env-file-if-exists=../../.env --import tsx --watch src/index.ts",
     "e2e": "node --import tsx src/e2e.ts",
-    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts"
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "backup": "node --env-file-if-exists=../../.env --import tsx src/ops/backup-cli.ts",
+    "restore": "node --env-file-if-exists=../../.env --import tsx src/ops/restore-cli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

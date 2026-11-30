@@ -200,7 +200,11 @@ describe('(1) セキュリティヘッダ: 全応答に付く', () => {
     expect(
       (await call(dev, { url: '/health' })).headers['strict-transport-security'],
     ).toBeUndefined();
-    const prod = makeApp({ NODE_ENV: 'production' });
+    const prod = makeApp({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://unused',
+      STORAGE_DIR: './unused',
+    });
     const res = await call(prod, { url: '/health' });
     expectSecurityHeaders(res, 'production', true);
     // エラーの応答にも付く
@@ -231,7 +235,11 @@ describe('(2) セッション Cookie の属性', () => {
   };
 
   it('本番: 登録・ログインで、HttpOnly・Secure・SameSite=Lax・Path=/ が付く', async () => {
-    const app = makeApp({ NODE_ENV: 'production' });
+    const app = makeApp({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://unused',
+      STORAGE_DIR: './unused',
+    });
     const user = await register(app);
     for (const res of [
       user.response,
@@ -252,7 +260,11 @@ describe('(2) セッション Cookie の属性', () => {
   });
 
   it('本番: ログアウト・パスワードの再設定で消すときも、同じ属性が付く', async () => {
-    const app = makeApp({ NODE_ENV: 'production' });
+    const app = makeApp({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://unused',
+      STORAGE_DIR: './unused',
+    });
     const user = await register(app);
     const recoverRes = await call(app, {
       method: 'POST',

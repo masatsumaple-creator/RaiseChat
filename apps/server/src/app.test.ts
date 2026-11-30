@@ -291,7 +291,11 @@ describe('Cookie(設計書 §4.1)', () => {
   });
 
   it('本番では、Secure も付く', async () => {
-    const { app, config } = makeApp({ NODE_ENV: 'production' });
+    const { app, config } = makeApp({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://unused',
+      STORAGE_DIR: './unused',
+    });
     app.get('/set', async (_request, reply) => {
       void reply.setCookie('session', 'token', sessionCookieOptions(config));
       return { ok: true };

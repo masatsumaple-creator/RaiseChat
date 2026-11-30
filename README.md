@@ -63,3 +63,80 @@ pnpm dev:web           # http://localhost:5173(サーバーを、先に起動し
 ```
 
 `/api` は、開発サーバーが、サーバー(既定は http://localhost:3000)へ中継する。ブラウザからは、画面と API が同じオリジンに見えるので、Cookie と `Origin` の検証が、そのまま通る(`.env` の `ALLOWED_ORIGIN` は、`http://localhost:5173` のままにする)。サーバーを別のポートで起動したときは、環境変数 `API_TARGET` で中継先を指定する。ポート 5173 が使用中のときは、別のポートに逃げず、エラーで止まる(`ALLOWED_ORIGIN` との食い違いを防ぐため)。
+
+## 本番のビルドと起動
+
+画面(`apps/web`)のビルドを、サーバーが、同じオリジンで配信する。リバースプロキシ(HTTPS)の背後で、サーバー 1 つを動かす。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build           # 画面をビルドする(apps/web/dist)
+pnpm db:migrate      # マイグレーションを適用する(DATABASE_URL の DB に)
+pnpm start           # サーバーを起動する(NODE_ENV=production のとき、apps/web/dist を配信する)
+```
+
+- `/api`・`/socket.io`・`/health` 以外は、`dist` のファイルがあればそれを返し、なければ `index.html` を返す(画面のルーティング)。ハッシュつきのファイル(`/assets`)は 1 年キャッシュ、`index.html` は毎回確認させる。存在しない `/api` の経路は、404 の JSON
+- `dist` がないと、起動時にエラーで止まる(先に `pnpm build`)。場所を変えるときは、`WEB_DIST_DIR`
+- セキュリティヘッダ(CSP・HSTS など)は、サーバーが全応答に付ける([docs/security.md](docs/security.md))
+
+### 本番の環境変数
+
+| 名前 | 必須 | 内容 |
+|---|---|---|
+| `NODE_ENV` | 本番は `production` | `production` で、Cookie の Secure・HSTS・画面の配信が有効になる |
+| `DATABASE_URL` | 本番で必須 | PostgreSQL 16 への接続文字列(例: `postgres://user:pass@host:5432/raisechat`) |
+| `ALLOWED_ORIGIN` | 本番で必須 | 画面のオリジン(例: `https://chat.example.com`)。カンマ区切りで複数可。本番は https のみ(手元の確認用の localhost だけ http 可) |
+| `STORAGE_DIR` | 本番で必須 | 添付・アバターの保存先(例: `/var/lib/raisechat/storage`)。書き込める場所にする。バックアップの対象 |
+| `TRUSTED_PROXIES` | 任意 | 信頼するリバースプロキシのアドレス(カンマ区切り。CIDR 可)。プロキシの背後では必ず設定する(未設定だと、接続元がプロキシのアドレスになり、レート制限が全員で共有される) |
+| `PORT` | 任意 | 待ち受けるポート(既定 3000) |
+| `WEB_DIST_DIR` | 任意 | 画面のビルドの場所(既定 `apps/web/dist`) |
+
+必須のものが欠けている・不正なときは、起動時に、不足している名前を示すエラーで止まる(値は、エラーに出さない)。`.env` は、リポジトリの直下に置くと読み込まれる(環境変数が、優先)。
+
+### 終了
+
+`SIGTERM`(`SIGINT`)で、新しい接続を止め、処理中のリクエストを終え、WebSocket を閉じ、DB の接続を閉じてから、終了する(15 秒で終わらなければ、強制終了。終了コード 1)。プロセス管理(systemd・Docker など)の停止の猶予は、15 秒より長くする。
+
+## バックアップと復元
+
+保存するもの: **DB**(PostgreSQL)と、**添付の実体**(`STORAGE_DIR`)。どちらも、一緒に戻せる組で持つ。
+
+### DB のバックアップ(`pg_dump`)
+
+```sh
+pnpm backup            # DATABASE_URL の DB を、BACKUP_DIR(既定 ./backups)に、ダンプする
+```
+
+- 出力: `raisechat-YYYYMMDD-HHMMSS.dump`(UTC。`pg_dump` のカスタム形式。圧縮つき)。書き込み中は別の名前で書き、終わってから改名する(失敗しても、壊れたファイルが残らない)
+- 世代: 新しい順に `BACKUP_KEEP` 個(既定 7)を残し、古いものを消す。1 日 1 回なら、7 日分
+- 必要なもの: `pg_dump`・`pg_restore`(PostgreSQL のクライアント。**サーバーと同じバージョン(16)**を使う。新しいバージョンのダンプは、古いサーバーに戻せない)。複数のバージョンが入っているときは、`PG_BIN_DIR`(例: `/usr/lib/postgresql/16/bin`)で、ディレクトリを指定する。ないときは、動いている PostgreSQL のコンテナ(名前に `postgres` を含むもの。または `PG_DOCKER_CONTAINER`)の中のものを使う
+- 定期実行の例(cron。毎日 3:00): `0 3 * * * cd /srv/raisechat && DATABASE_URL=... BACKUP_DIR=/var/backups/raisechat pnpm backup`
+- 保存先は、DB とは別のディスク・別のマシンにする(同じディスクだと、ディスクの故障で、両方失う)
+
+### 添付の実体のバックアップ(`STORAGE_DIR`)
+
+DB のバックアップを取った**あとに**、`STORAGE_DIR` を丸ごとコピーする。
+
+```sh
+rsync -a --delete "$STORAGE_DIR"/ /var/backups/raisechat/storage/    # または: tar czf storage-YYYYMMDD.tar.gz -C "$STORAGE_DIR" .
+```
+
+- 順序の理由: DB のあとに取ると、コピーには、ダンプより新しいファイル(DB に行がない)が含まれるだけで、害はない。逆の順だと、DB に行があるのに、ファイルがない状態が、起こりうる
+- 世代: DB のダンプと同じ世代で、日付ごとに別のディレクトリ(または別の tar)に取り、`BACKUP_KEEP` 個を超えたものを消す
+
+### 復元
+
+```sh
+# 1. 復元先の DB を、空の状態で用意する(新しいサーバー・新しい DB)
+createdb -h <host> -U <user> raisechat
+# 2. DB を戻す
+DATABASE_URL=postgres://user:pass@host:5432/raisechat pnpm restore ./backups/raisechat-20260101-030000.dump
+# 3. 添付を戻す(DB と同じ日付のもの)
+rsync -a /var/backups/raisechat/storage/ "$STORAGE_DIR"/
+# 4. サーバーを起動し、ログインできること・添付が開けることを確認する
+```
+
+- すでにデータがある DB に、上書きして戻すときは、`pnpm restore <ファイル> --clean`(既存のオブジェクトを消してから戻す。元に戻せないので、先に、いまの状態のバックアップを取る)。`--clean` なしで、データがある DB に戻そうとすると、失敗する(混ざらない)
+- 復元は、途中で失敗したら、そこで止まる(中途半端な状態を、成功にしない)
+- 復元したあとの確認は、`pnpm db:migrate`(適用済みのものは、飛ばされる)と、ログインと添付の表示
+- バックアップから戻る往復は、結合テスト(`apps/server/src/ops/backup.test.ts`)が、毎回、確かめている

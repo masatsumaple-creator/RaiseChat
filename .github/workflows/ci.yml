@@ -49,6 +49,15 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # バックアップ・復元のテスト(pg_dump・pg_restore)は、サービスの PostgreSQL 16 のコンテナの中のツールを使う
+      # (runner の pg_dump は、サーバーより新しいことがあり、そのダンプは、サーバー(16)に戻せない)
+      - name: Find the PostgreSQL container
+        run: |
+          id=$(docker ps --filter ancestor=postgres:16 --format '{{.ID}}' | head -n1)
+          test -n "$id"
+          echo "PG_DOCKER_CONTAINER=$id" >> "$GITHUB_ENV"
+          docker exec "$id" pg_dump --version
+
       # 依存の脆弱性(重大度が、高以上)。失敗したら、更新するか、理由つきで許容する(docs/security.md)
       - name: Audit
         run: pnpm audit --audit-level high

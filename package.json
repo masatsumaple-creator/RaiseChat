@@ -18,7 +18,11 @@
     "db:migrate": "pnpm --filter @raisechat/server db:migrate",
     "dev:server": "pnpm --filter @raisechat/server dev",
     "dev:web": "pnpm --filter @raisechat/web dev",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build": "pnpm --filter @raisechat/web build",
+    "start": "pnpm --filter @raisechat/server start",
+    "backup": "pnpm --filter @raisechat/server backup",
+    "restore": "pnpm --filter @raisechat/server restore"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

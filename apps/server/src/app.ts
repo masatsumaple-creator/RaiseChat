@@ -19,6 +19,7 @@ import { registerProfileRoutes } from './routes/profile';
 import { registerWorkspaceRoutes } from './routes/workspaces';
 import { Realtime, type RealtimeOptions } from './realtime/realtime';
 import { processStorageDeletions } from './storage/deletion-queue';
+import { createStaticHandler } from './static';
 import { serializeError, serializeRequest } from './log-serializers';
 import { securityHeaders } from './security-headers';
 import { LocalDiskStorage, type Storage } from './storage/storage';
@@ -37,6 +38,8 @@ export interface BuildAppOptions {
   logStream?: { write(message: string): void };
   /** WebSocket の設定(テストで、上限や確認の間隔を変えるため) */
   realtime?: Pick<RealtimeOptions, 'maxConnectionsPerUser' | 'sessionCheckIntervalMs'>;
+  /** 画面のビルド(apps/web の dist)の場所。指定すると、同じオリジンで配信する(本番。設計書 §13 T44) */
+  webDistDir?: string;
 }
 
 declare module 'fastify' {
@@ -63,6 +66,7 @@ export function buildApp({
   logger,
   logStream,
   realtime: realtimeOptions,
+  webDistDir,
 }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger:
@@ -106,7 +110,7 @@ export function buildApp({
     }
   });
 
-  registerErrorHandling(app);
+  registerErrorHandling(app, webDistDir ? createStaticHandler(webDistDir) : undefined);
   void app.register(cookie);
   // ファイルの上限は、ルートごとに指定する(アバターは 2MB。FR-004)
   void app.register(multipart);
