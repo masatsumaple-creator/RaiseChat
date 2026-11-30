@@ -373,7 +373,7 @@ export function applyServerEvents(
 }
 
 /**
- * 再接続のあとの取り直し(設計書 §6.5)。WebSocket は、切断中のイベントを保証しないため、REST で取り直して置き換える。
+ * 接続(初回・再接続)のあとの取り直し(設計書 §6.5)。WebSocket は、接続の前・切断中のイベントを保証しないため、REST で取り直して置き換える。
  * (1) ワークスペース・チャンネルの一覧(2) 表示中のチャンネルの最新の 50 件(古いページは捨てる)
  */
 export function resyncAfterReconnect(queryClient: QueryClient) {
@@ -411,7 +411,6 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       transports: ['websocket'],
       reconnectionDelayMax: 30_000,
     });
-    let hasConnected = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     applyServerEvents(socket, queryClient, {
@@ -461,9 +460,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
     socket.on('connect', () => {
       setStatus('connected');
-      // 2 回目以降の接続(再接続)では、切断中の変化を、REST で取り直す
-      if (hasConnected) resyncAfterReconnect(queryClient);
-      hasConnected = true;
+      // 接続のたびに、REST で取り直す。再接続では、切断中の変化を取りこぼす。初回の接続でも、画面を開いて REST で取ってから、
+      // 接続が確立するまでの間(接続は、REST より遅い。Firefox などで、特に)に起きた変化を、取りこぼすため
+      resyncAfterReconnect(queryClient);
     });
 
     socket.on('disconnect', (reason) => {
