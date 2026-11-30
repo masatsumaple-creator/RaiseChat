@@ -4,8 +4,9 @@ import {
   type MemberResponse,
   type WorkspaceResponse,
   type WorkspaceRole,
+  type WorkspaceSummaryResponse,
 } from '@raisechat/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authOf, requireUser } from '../auth/guards';
 import { requireMember, workspaceOf } from '../auth/workspace-guards';
@@ -26,20 +27,58 @@ export interface WorkspaceRouteDeps {
 export function registerWorkspaceRoutes(app: FastifyInstance, deps: WorkspaceRouteDeps): void {
   const { db, realtime } = deps;
 
-  // FR-206: 自分が active に所属しているワークスペースの一覧(古い順)
+  // FR-206、207: 自分が active に所属しているワークスペースの一覧(古い順)。
+  // 切り替えの、横断のバッジのために、ワークスペースごとの、未読のメンション数と、未読の有無を含む。
+  // kicked のワークスペースは、一覧にも、集計にも、入らない。ワークスペースの数に、問い合わせの回数が、比例しない(1 回)
   app.get(
     '/api/workspaces',
     { preHandler: requireUser(db) },
-    async (request): Promise<WorkspaceResponse[]> => {
-      const rows = await db
-        .select({ id: workspaces.id, name: workspaces.name, role: memberships.role })
-        .from(memberships)
-        .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
-        .where(
-          and(eq(memberships.userId, authOf(request).user.id), eq(memberships.status, 'active')),
-        )
-        .orderBy(asc(memberships.joinedAt), asc(workspaces.id));
-      return rows.map((r) => ({ id: r.id, name: r.name, role: r.role as WorkspaceRole }));
+    async (request): Promise<WorkspaceSummaryResponse[]> => {
+      const me = authOf(request).user.id;
+      const rows = (await db.execute(sql`
+        SELECT w.id AS id, w.name AS name, ms.role AS role,
+               -- 未読の、自分宛のメンション(参加しているチャンネル・DM のもの。削除済みのメッセージのものは、数えない)
+               (SELECT count(*)::int
+                  FROM mentions mn
+                  JOIN messages m ON m.id = mn.message_id AND m.deleted_at IS NULL
+                  JOIN channels c ON c.id = m.channel_id AND c.workspace_id = w.id
+                  JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = ${me}::uuid
+                 WHERE mn.user_id = ${me}::uuid AND mn.read_at IS NULL) AS mention_count,
+               -- 未読のトップレベルのメッセージ、または、参加しているスレッドの未読の返信が、あるか
+               (EXISTS (SELECT 1
+                          FROM channel_members cm
+                          JOIN channels c ON c.id = cm.channel_id AND c.workspace_id = w.id
+                          JOIN messages m ON m.channel_id = cm.channel_id
+                           AND m.parent_id IS NULL AND m.deleted_at IS NULL
+                           AND m.user_id <> ${me}::uuid AND m.id > cm.last_read_message_id
+                         WHERE cm.user_id = ${me}::uuid)
+                OR EXISTS (SELECT 1
+                             FROM thread_members tm
+                             JOIN messages root ON root.id = tm.root_message_id
+                             JOIN channels c ON c.id = root.channel_id AND c.workspace_id = w.id
+                             JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = ${me}::uuid
+                             JOIN messages r ON r.parent_id = tm.root_message_id
+                              AND r.deleted_at IS NULL AND r.user_id <> ${me}::uuid
+                              AND r.id > tm.last_read_message_id
+                            WHERE tm.user_id = ${me}::uuid)) AS has_unread
+          FROM memberships ms
+          JOIN workspaces w ON w.id = ms.workspace_id
+         WHERE ms.user_id = ${me}::uuid AND ms.status = 'active'
+         ORDER BY ms.joined_at ASC, w.id ASC
+      `)) as unknown as Array<{
+        id: string;
+        name: string;
+        role: string;
+        mention_count: number;
+        has_unread: boolean;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        role: r.role as WorkspaceRole,
+        mentionCount: r.mention_count,
+        hasUnread: r.has_unread,
+      }));
     },
   );
 
