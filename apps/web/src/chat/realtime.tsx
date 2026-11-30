@@ -1,10 +1,13 @@
-import type { ServerToClientEvents } from '@raisechat/shared';
+import type { ChannelResponse, ServerToClientEvents, WorkspaceResponse } from '@raisechat/shared';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { pathAfterChannelDeleted, pathAfterWorkspaceRemoved } from './realtime-routing';
 import { io, type Socket } from 'socket.io-client';
-import { channelMembersKey, channelsKey, messagesKey } from '../api/channels';
+import { adminChannelsKey, channelMembersKey, channelsKey, messagesKey } from '../api/channels';
 import { ME_QUERY_KEY } from '../api/me';
-import { membersKey, WORKSPACES_KEY } from '../api/workspaces';
+import { kickedKey, membersKey, workspaceKey, WORKSPACES_KEY } from '../api/workspaces';
+import { clearLastWorkspace, getLastWorkspace } from '../auth/last-workspace';
 import {
   addMessage,
   applyMessageDeleted,
@@ -30,6 +33,16 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
 const ConnectionContext = createContext<ConnectionStatus>('connecting');
 
+/** 画面に出す案内(キックされた・チャンネルが削除された。閉じるまで出す) */
+const NoticeContext = createContext<{ notice: string | null; dismiss: () => void }>({
+  notice: null,
+  dismiss: () => undefined,
+});
+
+export function useNotice() {
+  return useContext(NoticeContext);
+}
+
 /** WebSocket の接続の状態(切れているときに、画面で知らせるため) */
 export function useConnectionStatus(): ConnectionStatus {
   return useContext(ConnectionContext);
@@ -42,7 +55,19 @@ const RECONNECT_AFTER_SERVER_DISCONNECT_MS = 3000;
  * 受信したイベントを、クエリのキャッシュに反映する(設計書 §6.4)。
  * 未読数は、フェーズ 5 で扱う。ここでは、一覧を取り直す(無効化する)か、メッセージを加えるだけにする。
  */
-export function applyServerEvents(socket: Socket<ServerToClientEvents>, queryClient: QueryClient) {
+/** 画面の移動と、案内は、画面の側で行う(ルーターを使うため)。キャッシュの更新は、applyServerEvents が行う */
+export interface ServerEventHandlers {
+  /** キックされた(workspace:removed)。name は、キャッシュにあったワークスペースの名前 */
+  onWorkspaceRemoved?: (workspaceId: string, name: string | undefined) => void;
+  /** チャンネルが削除された(channel:deleted)。name は、キャッシュにあったチャンネルの名前 */
+  onChannelDeleted?: (channelId: string, workspaceId: string, name: string | undefined) => void;
+}
+
+export function applyServerEvents(
+  socket: Socket<ServerToClientEvents>,
+  queryClient: QueryClient,
+  handlers: ServerEventHandlers = {},
+) {
   socket.on('message:created', (message) => {
     const key = messagesKey(message.channelId);
     if (queryClient.getQueryData<MessagesData>(key) === undefined) {
@@ -120,6 +145,40 @@ export function applyServerEvents(socket: Socket<ServerToClientEvents>, queryCli
   socket.on('dm:created', (channel) => {
     void queryClient.invalidateQueries({ queryKey: channelsKey(channel.workspaceId) });
   });
+  // キックされた(FR-302): そのワークスペースの表示を閉じる(他のワークスペースは、そのまま)。
+  // 画面の移動・案内を先に行ってから、そのワークスペースのキャッシュを捨てる
+  socket.on('workspace:removed', ({ workspaceId }) => {
+    const name = queryClient.getQueryData<WorkspaceResponse>(workspaceKey(workspaceId))?.name;
+    // ホームへ移ったときに、古い一覧に、そのワークスペースが残っていると、そこへ戻ってしまうため、先に、一覧から外す
+    queryClient.setQueryData<WorkspaceResponse[]>(WORKSPACES_KEY, (list) =>
+      list?.filter((w) => w.id !== workspaceId),
+    );
+    handlers.onWorkspaceRemoved?.(workspaceId, name);
+    const channels = queryClient.getQueryData<ChannelResponse[]>(channelsKey(workspaceId)) ?? [];
+    for (const c of channels) {
+      queryClient.removeQueries({ queryKey: messagesKey(c.id) });
+      queryClient.removeQueries({ queryKey: channelMembersKey(c.id) });
+    }
+    queryClient.removeQueries({ queryKey: workspaceKey(workspaceId) });
+    queryClient.removeQueries({ queryKey: channelsKey(workspaceId) });
+    if (getLastWorkspace() === workspaceId) clearLastWorkspace();
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+  });
+  // 自分以外がキックされた(ws ルームの全員へ): メンバー一覧と、キック済みの一覧を取り直す
+  socket.on('member:removed', ({ workspaceId }) => {
+    void queryClient.invalidateQueries({ queryKey: membersKey(workspaceId) });
+    void queryClient.invalidateQueries({ queryKey: kickedKey(workspaceId) });
+  });
+  // チャンネルの削除(FR-303): サイドバー・管理の一覧から外し、そのチャンネルのキャッシュを捨てる
+  socket.on('channel:deleted', ({ channelId, workspaceId }) => {
+    const channels = queryClient.getQueryData<ChannelResponse[]>(channelsKey(workspaceId)) ?? [];
+    const name = channels.find((c) => c.id === channelId)?.name ?? undefined;
+    handlers.onChannelDeleted?.(channelId, workspaceId, name);
+    queryClient.removeQueries({ queryKey: messagesKey(channelId) });
+    queryClient.removeQueries({ queryKey: channelMembersKey(channelId) });
+    void queryClient.invalidateQueries({ queryKey: channelsKey(workspaceId) });
+    void queryClient.invalidateQueries({ queryKey: adminChannelsKey(workspaceId) });
+  });
   socket.on('channel:created', (channel) => {
     void queryClient.invalidateQueries({ queryKey: channelsKey(channel.workspaceId) });
   });
@@ -171,7 +230,17 @@ export function resyncAfterReconnect(queryClient: QueryClient) {
  */
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  // navigate は、画面を移るたびに、別の関数になる(BrowserRouter)。effect の依存に入れると、移動のたびに、
+  // WebSocket をつなぎ直して、その間のイベントを失う。そのため、参照に入れて、最新のものを使う
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [notice, setNotice] = useState<string | null>(null);
+  // イベントの処理は、つなぎ直さずに、最新の画面の位置を見たいので、参照に入れておく
+  const location = useLocation();
+  const pathname = useRef(location.pathname);
+  pathname.current = location.pathname;
 
   useEffect(() => {
     const socket: Socket<ServerToClientEvents> = io({
@@ -181,7 +250,27 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let hasConnected = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    applyServerEvents(socket, queryClient);
+    applyServerEvents(socket, queryClient, {
+      onWorkspaceRemoved: (workspaceId, name) => {
+        setNotice(
+          name
+            ? `ワークスペース「${name}」から、外されました。`
+            : 'ワークスペースから、外されました。',
+        );
+        const to = pathAfterWorkspaceRemoved(pathname.current, workspaceId);
+        if (to) void navigateRef.current(to, { replace: true });
+      },
+      onChannelDeleted: (channelId, workspaceId, name) => {
+        const to = pathAfterChannelDeleted(pathname.current, workspaceId, channelId);
+        // 開いていたチャンネルが、削除されたときだけ、案内を出す(ほかのチャンネルの削除は、サイドバーから消えるだけ)
+        if (to) {
+          setNotice(
+            name ? `チャンネル「${name}」は、削除されました。` : 'チャンネルは、削除されました。',
+          );
+          void navigateRef.current(to, { replace: true });
+        }
+      },
+    });
 
     socket.on('connect', () => {
       setStatus('connected');
@@ -214,5 +303,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
   }, [queryClient]);
 
-  return <ConnectionContext.Provider value={status}>{children}</ConnectionContext.Provider>;
+  return (
+    <ConnectionContext.Provider value={status}>
+      <NoticeContext.Provider value={{ notice, dismiss: () => setNotice(null) }}>
+        {children}
+      </NoticeContext.Provider>
+    </ConnectionContext.Provider>
+  );
 }

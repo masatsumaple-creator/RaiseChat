@@ -1,4 +1,5 @@
 import type {
+  AdminChannelResponse,
   ChannelMemberResponse,
   ChannelResponse,
   CreateChannelRequest,
@@ -104,3 +105,14 @@ export const removeReaction = (messageId: number, emoji: string) =>
   apiFetch<void>(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, {
     method: 'DELETE',
   });
+
+export const adminChannelsKey = (workspaceId: string) =>
+  ['channels', workspaceId, 'admin'] as const;
+
+/** オーナーの管理一覧(FR-204、303)。プライベートも含むが、名前だけ(内容は見えない) */
+export const listAdminChannels = (workspaceId: string, signal?: AbortSignal) =>
+  apiFetch<AdminChannelResponse[]>(`/api/workspaces/${workspaceId}/channels/admin`, { signal });
+
+/** チャンネルの削除(FR-303。オーナーのみ) */
+export const deleteChannel = (channelId: string) =>
+  apiFetch<void>(`/api/channels/${channelId}`, { method: 'DELETE' });
