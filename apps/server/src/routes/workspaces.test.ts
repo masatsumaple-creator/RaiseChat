@@ -238,9 +238,9 @@ describe('GET /api/workspaces(FR-206)', () => {
     const res = await get(app, me, '/api/workspaces');
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { id: first, name: '最初', role: 'owner' },
-      { id: second, name: '他人の', role: 'member' },
-      { id: third, name: '三つ目', role: 'owner' },
+      { id: first, name: '最初', role: 'owner', mentionCount: 0, hasUnread: false },
+      { id: second, name: '他人の', role: 'member', mentionCount: 0, hasUnread: false },
+      { id: third, name: '三つ目', role: 'owner', mentionCount: 0, hasUnread: false },
     ]);
   });
 

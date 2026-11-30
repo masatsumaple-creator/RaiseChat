@@ -32,6 +32,17 @@ export interface WorkspaceResponse {
   role: WorkspaceRole;
 }
 
+/**
+ * ワークスペースの一覧(GET /workspaces)の 1 件。切り替えの、横断のバッジ(FR-207)のために、
+ * 未読のメンション数と、未読の有無を含む(自分が参加しているチャンネル・DM・スレッドの分だけ)
+ */
+export interface WorkspaceSummaryResponse extends WorkspaceResponse {
+  /** 未読の、自分宛のメンションの数 */
+  mentionCount: number;
+  /** 未読のメッセージ(トップレベル)か、未読のスレッドの返信が、あるか(ドット表示) */
+  hasUnread: boolean;
+}
+
 /** ワークスペースのメンバー(GET /workspaces/:ws/members) */
 export interface MemberResponse {
   id: string;

@@ -88,6 +88,7 @@ export type {
   KickedMemberResponse,
   MemberResponse,
   WorkspaceResponse,
+  WorkspaceSummaryResponse,
   WorkspaceRole,
 } from './workspace';
 export type {
