@@ -237,3 +237,11 @@ td {
   border-radius: 50%;
   background: #3b82f6;
 }
+
+.muted {
+  opacity: 0.6;
+}
+.muted-mark {
+  margin-left: 0.3em;
+  font-size: 0.8em;
+}

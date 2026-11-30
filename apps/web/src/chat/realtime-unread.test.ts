@@ -309,3 +309,66 @@ describe('横断のバッジ(ワークスペースの一覧。FR-207)', () => {
     expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(true);
   });
 });
+
+describe('ミュート(FR-403)', () => {
+  const summary = (id: string, mentionCount = 0, hasUnread = false) => ({
+    id,
+    name: id,
+    role: 'member' as const,
+    mentionCount,
+    hasUnread,
+  });
+  function setupMuted() {
+    const client = new QueryClient();
+    client.setQueryData(ME_QUERY_KEY, ME);
+    client.setQueryData(channelsKey('ws1'), [{ ...channel('c1', 2), muted: true }, channel('c2')]);
+    client.setQueryData(WORKSPACES_KEY, [summary('ws1')]);
+    const { socket, emit } = fakeSocket();
+    applyServerEvents(socket, client);
+    const state = () =>
+      client
+        .getQueryData<ChannelResponse[]>(channelsKey('ws1'))!
+        .map((c) => [c.id, c.unreadCount, c.mentionCount, c.muted]);
+    const workspace = () => client.getQueryData<ReturnType<typeof summary>[]>(WORKSPACES_KEY)![0]!;
+    return { client, emit, state, workspace };
+  }
+
+  it('message:created: ミュート中のチャンネルは、未読にも、ワークスペースの未読ありにも足さない。ミュートでないチャンネルは足す', () => {
+    const { emit, state, workspace } = setupMuted();
+    emit('message:created', message(5, 'c1', 'u9'));
+    expect(state()).toEqual([
+      ['c1', 2, 0, true],
+      ['c2', 0, 0, false],
+    ]);
+    expect(workspace().hasUnread).toBe(false);
+    emit('message:created', message(6, 'c2', 'u9'));
+    expect(state()[1]).toEqual(['c2', 1, 0, false]);
+    expect(workspace().hasUnread).toBe(true);
+  });
+
+  it('mention:created: ミュート中でも、メンション数に足す(ワークスペースのメンション数にも)', () => {
+    const { emit, state, workspace } = setupMuted();
+    emit('mention:created', { channelId: 'c1', workspaceId: 'ws1', messageId: 5 });
+    expect(state()[0]).toEqual(['c1', 2, 1, true]);
+    expect(workspace().mentionCount).toBe(1);
+  });
+
+  it('thread:reply-created: ミュート中でも、スレッドの未読は実際の数で足す(合計の側で除く)', () => {
+    const { client, emit } = setupMuted();
+    client.setQueryData(threadsKey('ws1'), [{ ...thread(1, 0, 10), channelMuted: true }]);
+    emit('thread:reply-created', { reply: message(11, 'c1', 'u9', 1), replyCount: 2 });
+    expect(client.getQueryData<ThreadSummary[]>(threadsKey('ws1'))![0]!.unreadCount).toBe(1);
+  });
+
+  it('channel:muted: 別のタブの操作を反映する(設定・解除)。一覧と横断のバッジを取り直す対象にする', () => {
+    const { client, emit, state } = setupMuted();
+    const invalidated = vi.spyOn(client, 'invalidateQueries');
+    emit('channel:muted', { channelId: 'c2', workspaceId: 'ws1', muted: true });
+    expect(state()[1]![3]).toBe(true);
+    const keys = invalidated.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(keys).toContain(JSON.stringify(channelsKey('ws1')));
+    expect(keys).toContain(JSON.stringify(WORKSPACES_KEY));
+    emit('channel:muted', { channelId: 'c2', workspaceId: 'ws1', muted: false });
+    expect(state()[1]![3]).toBe(false);
+  });
+});
