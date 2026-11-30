@@ -228,3 +228,12 @@ td {
 .badge-mention {
   background: #dc2626;
 }
+
+.unread-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-left: 0.4em;
+  border-radius: 50%;
+  background: #3b82f6;
+}

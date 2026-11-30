@@ -1,4 +1,4 @@
-import type { ChannelResponse, ThreadSummary } from '@raisechat/shared';
+import type { ChannelResponse, ThreadSummary, WorkspaceSummaryResponse } from '@raisechat/shared';
 
 /**
  * 未読数・メンション数の管理(FR-401、402。設計書 §6.4)。REST の初期値(チャンネル一覧・スレッド一覧)に、
@@ -94,4 +94,31 @@ export function totalThreadUnread(threads: ThreadSummary[] | undefined): number 
 /** 表示用: 99 を超えたら 99+(FR-401。設計書 §12 の決めること(3)) */
 export function badgeText(count: number): string {
   return count > 99 ? '99+' : String(count);
+}
+
+/**
+ * ワークスペースの一覧(GET /workspaces。横断のバッジ。FR-207)への、イベントの反映。
+ * 変化がなければ、同じ配列を返す。
+ */
+
+/** 自分宛のメンション(mention:created)で、そのワークスペースのメンション数に 1 を足す */
+export function addWorkspaceMention(
+  list: WorkspaceSummaryResponse[] | undefined,
+  workspaceId: string,
+): WorkspaceSummaryResponse[] | undefined {
+  if (!list) return list;
+  const index = list.findIndex((w) => w.id === workspaceId);
+  if (index < 0) return list;
+  return list.map((w, i) => (i === index ? { ...w, mentionCount: w.mentionCount + 1 } : w));
+}
+
+/** 他の人の新しいメッセージで、そのワークスペースを、未読ありにする(ドット) */
+export function markWorkspaceUnread(
+  list: WorkspaceSummaryResponse[] | undefined,
+  workspaceId: string,
+): WorkspaceSummaryResponse[] | undefined {
+  if (!list) return list;
+  const index = list.findIndex((w) => w.id === workspaceId);
+  if (index < 0 || list[index]!.hasUnread) return list;
+  return list.map((w, i) => (i === index ? { ...w, hasUnread: true } : w));
 }

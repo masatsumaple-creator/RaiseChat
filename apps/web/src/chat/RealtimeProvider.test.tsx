@@ -5,6 +5,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLastWorkspace } from '../auth/last-workspace';
 import { RealtimeProvider, useNotice } from './realtime';
+import { resetViewState, setChannelAtLatest } from './view-state';
 
 /** socket.io-client の代わり。接続の数を数え、サーバーからのイベントを、テストから流せる */
 const sockets: Array<{
@@ -99,5 +100,106 @@ describe('RealtimeProvider', () => {
     act(() => sockets[0]!.handlers['channel:deleted']!({ channelId: 'c1', workspaceId: 'ws1' }));
     expect(screen.getByTestId('where').textContent).toBe('/w/ws1');
     expect(screen.getByTestId('notice').textContent).toBe('チャンネルは、削除されました。');
+  });
+});
+
+describe('RealtimeProvider: メンションのブラウザの通知(FR-402)', () => {
+  /** window.Notification の代わり。作られた通知を、記録する */
+  function stubNotification(permission: NotificationPermission) {
+    const created: Array<{
+      title: string;
+      options?: { body?: string; tag?: string };
+      onclick: (() => void) | null;
+    }> = [];
+    class FakeNotification {
+      static permission = permission;
+      static requestPermission = vi.fn(async () => permission);
+      onclick: (() => void) | null = null;
+      close = vi.fn();
+      constructor(
+        readonly title: string,
+        readonly options?: { body?: string; tag?: string },
+      ) {
+        created.push(this);
+      }
+    }
+    vi.stubGlobal('Notification', FakeNotification);
+    return created;
+  }
+
+  function renderWithChannels(path: string) {
+    const client = new QueryClient();
+    client.setQueryData(
+      ['channels', 'ws1'],
+      [
+        {
+          id: 'c1',
+          workspaceId: 'ws1',
+          type: 'public',
+          name: 'general',
+          isDefault: false,
+          createdBy: null,
+          peer: null,
+          unreadCount: 0,
+          mentionCount: 0,
+        },
+      ],
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <RealtimeProvider>
+            <Where />
+          </RealtimeProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const mention = { messageId: 7, channelId: 'c1', workspaceId: 'ws1' };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetViewState();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  });
+
+  it('許可されていて、そのチャンネルを見ていないときは、通知を出す(本文は出さず、チャンネル名だけ)。押すと、そのチャンネルへ移る', () => {
+    const created = stubNotification('granted');
+    renderWithChannels('/w/ws1/members');
+    act(() => sockets[0]!.handlers['mention:created']!(mention));
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      title: 'メンションされました',
+      options: { body: '# general', tag: 'mention-7' },
+    });
+    act(() => created[0]!.onclick!());
+    expect(screen.getByTestId('where').textContent).toBe('/w/ws1/c/c1');
+  });
+
+  it('そのチャンネルの最新を見ている(タブが見えている)ときは、通知しない。タブが隠れていれば、出す', () => {
+    const created = stubNotification('granted');
+    renderWithChannels('/w/ws1/c/c1');
+    setChannelAtLatest('c1', true);
+    act(() => sockets[0]!.handlers['mention:created']!(mention));
+    expect(created).toHaveLength(0);
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    act(() => sockets[0]!.handlers['mention:created']!({ ...mention, messageId: 8 }));
+    expect(created).toHaveLength(1);
+  });
+
+  it('許可されていない(未決定・拒否)・未対応のブラウザでは、通知しない(何も起きず、落ちない)', () => {
+    for (const permission of ['default', 'denied'] as const) {
+      const created = stubNotification(permission);
+      renderWithChannels('/w/ws1/members');
+      act(() => sockets[sockets.length - 1]!.handlers['mention:created']!(mention));
+      expect(created, permission).toHaveLength(0);
+      cleanup();
+    }
+    vi.stubGlobal('Notification', undefined);
+    delete (window as unknown as { Notification?: unknown }).Notification;
+    renderWithChannels('/w/ws1/members');
+    expect(() =>
+      act(() => sockets[sockets.length - 1]!.handlers['mention:created']!(mention)),
+    ).not.toThrow();
   });
 });

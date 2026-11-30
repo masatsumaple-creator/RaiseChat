@@ -7,6 +7,7 @@ import type {
   KickedMemberResponse,
   MemberResponse,
   WorkspaceResponse,
+  WorkspaceSummaryResponse,
 } from '@raisechat/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from './client';
@@ -17,7 +18,7 @@ export const membersKey = (id: string) => ['workspaces', id, 'members'] as const
 export const invitationsKey = (id: string) => ['workspaces', id, 'invitations'] as const;
 
 export const listWorkspaces = (signal?: AbortSignal) =>
-  apiFetch<WorkspaceResponse[]>('/api/workspaces', { signal });
+  apiFetch<WorkspaceSummaryResponse[]>('/api/workspaces', { signal });
 
 export const createWorkspace = (name: string) =>
   apiFetch<WorkspaceResponse>('/api/workspaces', { method: 'POST', json: { name } });

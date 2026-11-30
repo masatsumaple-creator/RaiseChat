@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminChannelsKey, channelsKey, threadsKey } from '../api/channels';
 import { ME_QUERY_KEY } from '../api/me';
 import { WORKSPACES_KEY } from '../api/workspaces';
+import { vi } from 'vitest';
 import { applyServerEvents, resyncAfterReconnect } from './realtime';
 import { resetViewState, setChannelAtLatest, setOpenThread } from './view-state';
 
@@ -227,5 +228,82 @@ describe('削除・再接続 → 数を取り直す(設計書 §6.4、§6.5)', (
     resyncAfterReconnect(client);
     expect(client.getQueryState(channelsKey('ws1'))!.isInvalidated).toBe(true);
     expect(client.getQueryState(threadsKey('ws1'))!.isInvalidated).toBe(true);
+  });
+});
+
+describe('横断のバッジ(ワークスペースの一覧。FR-207)', () => {
+  const summary = (id: string, mentionCount = 0, hasUnread = false) => ({
+    id,
+    name: id,
+    role: 'member' as const,
+    mentionCount,
+    hasUnread,
+  });
+  function setupWorkspaces() {
+    const client = new QueryClient();
+    client.setQueryData(ME_QUERY_KEY, ME);
+    client.setQueryData(WORKSPACES_KEY, [summary('ws1'), summary('ws2')]);
+    client.setQueryData(channelsKey('ws1'), [channel('c1')]);
+    client.setQueryData(channelsKey('ws2'), [{ ...channel('c9'), workspaceId: 'ws2' }]);
+    const onMention = vi.fn();
+    const { socket, emit } = fakeSocket();
+    applyServerEvents(socket, client, { onMention });
+    const list = () =>
+      client
+        .getQueryData<Array<ReturnType<typeof summary>>>(WORKSPACES_KEY)!
+        .map((w) => [w.id, w.mentionCount, w.hasUnread]);
+    return { client, emit, list, onMention };
+  }
+
+  it('他のワークスペースのチャンネルへの、他の人の投稿で、そのワークスペースが、未読ありになる(ほかは、変わらない)', () => {
+    const { emit, list } = setupWorkspaces();
+    emit('message:created', message(5, 'c9', 'u9'));
+    expect(list()).toEqual([
+      ['ws1', 0, false],
+      ['ws2', 0, true],
+    ]);
+  });
+
+  it('自分の投稿・いま最新を見ているチャンネルの投稿では、未読ありにしない', () => {
+    const { emit, list } = setupWorkspaces();
+    emit('message:created', message(5, 'c9', 'me'));
+    setChannelAtLatest('c1', true);
+    emit('message:created', message(6, 'c1', 'u9'));
+    expect(list()).toEqual([
+      ['ws1', 0, false],
+      ['ws2', 0, false],
+    ]);
+  });
+
+  it('チャンネルが、どのワークスペースのものか分からない(まだ開いていない)ときは、一覧を、取り直す対象にする', () => {
+    const { client, emit } = setupWorkspaces();
+    emit('message:created', message(5, 'zzz', 'u9'));
+    expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(true);
+  });
+
+  it('メンションで、そのワークスペースのメンション数に足し(取り直す対象にもする)、画面の側に知らせる(通知の判断のため)', () => {
+    const { client, emit, list, onMention } = setupWorkspaces();
+    const payload = { messageId: 7, channelId: 'c9', workspaceId: 'ws2' };
+    emit('mention:created', payload);
+    expect(list()).toEqual([
+      ['ws1', 0, false],
+      ['ws2', 1, false],
+    ]);
+    expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(true);
+    expect(onMention).toHaveBeenCalledWith(payload);
+  });
+
+  it('スレッドの、他の人の返信で、一覧を取り直す対象にする。自分の返信では、しない', () => {
+    const { client, emit } = setupWorkspaces();
+    emit('thread:reply-created', { reply: message(11, 'c1', 'me', 1), replyCount: 1 });
+    expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(false);
+    emit('thread:reply-created', { reply: message(12, 'c1', 'u9', 1), replyCount: 2 });
+    expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(true);
+  });
+
+  it('再接続のあと: ワークスペースの一覧(横断のバッジ)も、取り直す対象にする', () => {
+    const { client } = setupWorkspaces();
+    resyncAfterReconnect(client);
+    expect(client.getQueryState(WORKSPACES_KEY)!.isInvalidated).toBe(true);
   });
 });

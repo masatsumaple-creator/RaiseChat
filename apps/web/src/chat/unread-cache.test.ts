@@ -1,9 +1,11 @@
-import type { ChannelResponse, ThreadSummary } from '@raisechat/shared';
+import type { ChannelResponse, ThreadSummary, WorkspaceSummaryResponse } from '@raisechat/shared';
 import { describe, expect, it } from 'vitest';
 import {
   addChannelMention,
   addChannelUnread,
+  addWorkspaceMention,
   applyThreadReply,
+  markWorkspaceUnread,
   badgeText,
   setChannelCounts,
   setThreadUnread,
@@ -141,5 +143,34 @@ describe('badgeText(99 を超えたら 99+)', () => {
     expect(badgeText(99)).toBe('99');
     expect(badgeText(100)).toBe('99+');
     expect(badgeText(12345)).toBe('99+');
+  });
+});
+
+describe('ワークスペースの一覧(横断のバッジ。FR-207)', () => {
+  const ws = (id: string, mentionCount = 0, hasUnread = false): WorkspaceSummaryResponse => ({
+    id,
+    name: id,
+    role: 'member',
+    mentionCount,
+    hasUnread,
+  });
+
+  it('メンションで、そのワークスペースのメンション数に 1 を足す。ほかは、変えない。一覧にない・一覧がないときは、何もしない', () => {
+    const list = [ws('a', 1), ws('b', 0)];
+    const next = addWorkspaceMention(list, 'a')!;
+    expect(next.map((w) => w.mentionCount)).toEqual([2, 0]);
+    expect(next[1]).toBe(list[1]);
+    expect(addWorkspaceMention(list, 'zzz')).toBe(list);
+    expect(addWorkspaceMention(undefined, 'a')).toBeUndefined();
+  });
+
+  it('他の人のメッセージで、そのワークスペースを、未読ありにする(すでに未読ありなら、同じ配列)', () => {
+    const list = [ws('a'), ws('b', 0, true)];
+    const next = markWorkspaceUnread(list, 'a')!;
+    expect(next.map((w) => w.hasUnread)).toEqual([true, true]);
+    expect(markWorkspaceUnread(next, 'a')).toBe(next);
+    expect(markWorkspaceUnread(list, 'b')).toBe(list);
+    expect(markWorkspaceUnread(list, 'zzz')).toBe(list);
+    expect(markWorkspaceUnread(undefined, 'a')).toBeUndefined();
   });
 });
