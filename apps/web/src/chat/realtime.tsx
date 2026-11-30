@@ -1,13 +1,21 @@
 import type {
   ChannelResponse,
   MeResponse,
+  MentionCreatedPayload,
   ServerToClientEvents,
   ThreadSummary,
   WorkspaceResponse,
+  WorkspaceSummaryResponse,
 } from '@raisechat/shared';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  browserNotification,
+  permissionState,
+  shouldNotifyMention,
+  showMentionNotification,
+} from './notification';
 import { pathAfterChannelDeleted, pathAfterWorkspaceRemoved } from './realtime-routing';
 import { io, type Socket } from 'socket.io-client';
 import {
@@ -43,7 +51,9 @@ import {
 import {
   addChannelMention,
   addChannelUnread,
+  addWorkspaceMention,
   applyThreadReply,
+  markWorkspaceUnread,
   setChannelCounts,
   setThreadUnread,
 } from './unread-cache';
@@ -86,6 +96,21 @@ export function updateChannelLists(
   );
 }
 
+/**
+ * 他の人の新しいメッセージで、そのチャンネルのワークスペースを、未読ありにする(横断のバッジのドット。FR-207)。
+ * チャンネルが、どのワークスペースのものか分からない(まだ開いていない)ときは、一覧を取り直す。
+ */
+function markUnreadInWorkspaceList(queryClient: QueryClient, channelId: string) {
+  const workspaceId = workspaceOfChannel(queryClient, channelId);
+  if (workspaceId === '') {
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+    return;
+  }
+  queryClient.setQueryData<WorkspaceSummaryResponse[]>(WORKSPACES_KEY, (list) =>
+    markWorkspaceUnread(list, workspaceId),
+  );
+}
+
 /** 未読数・メンション数・スレッドの未読を、サーバーから取り直す(削除など、足し引きでは分からないとき) */
 function refetchCounts(queryClient: QueryClient) {
   void queryClient.invalidateQueries({
@@ -115,6 +140,8 @@ export interface ServerEventHandlers {
   onWorkspaceRemoved?: (workspaceId: string, name: string | undefined) => void;
   /** チャンネルが削除された(channel:deleted)。name は、キャッシュにあったチャンネルの名前 */
   onChannelDeleted?: (channelId: string, workspaceId: string, name: string | undefined) => void;
+  /** 自分宛のメンション(mention:created)。ブラウザの通知を出すか、画面の側で判断する */
+  onMention?: (payload: MentionCreatedPayload) => void;
 }
 
 export function applyServerEvents(
@@ -129,6 +156,7 @@ export function applyServerEvents(
       !isViewingChannelLatest(message.channelId)
     ) {
       updateChannelLists(queryClient, (list) => addChannelUnread(list, message.channelId));
+      markUnreadInWorkspaceList(queryClient, message.channelId);
     }
     const key = messagesKey(message.channelId);
     if (queryClient.getQueryData<MessagesData>(key) === undefined) {
@@ -183,6 +211,9 @@ export function applyServerEvents(
       },
     );
     if (!found) void queryClient.invalidateQueries({ queryKey: ['threads'] });
+    if (reply.author.id !== queryClient.getQueryData<MeResponse>(ME_QUERY_KEY)?.id) {
+      void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+    }
     // 開いているスレッドのパネルにも、加える(冪等)
     queryClient.setQueriesData<RepliesData>({ queryKey: ['replies'] }, (data) =>
       addReply(data, reply, replyCount),
@@ -262,10 +293,16 @@ export function applyServerEvents(
     void queryClient.invalidateQueries({ queryKey: adminChannelsKey(workspaceId) });
   });
   // 自分宛のメンション(FR-402): そのチャンネルの、メンション数に足す
-  socket.on('mention:created', ({ channelId }) => {
+  socket.on('mention:created', (payload) => {
+    const { channelId, workspaceId } = payload;
     updateChannelLists(queryClient, (list) => addChannelMention(list, channelId));
-    // ワークスペースの一覧(横断のバッジ)の数も、変わる
+    // 横断のバッジ(ワークスペースのメンション数)にも、足す。サーバーの値は、あとで取り直して、置き換える
+    queryClient.setQueryData<WorkspaceSummaryResponse[]>(WORKSPACES_KEY, (list) =>
+      addWorkspaceMention(list, workspaceId),
+    );
     void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+    // ブラウザの通知は、画面の側で行う(許可・表示中かの判断と、通知を押したときの移動のため)
+    handlers.onMention?.(payload);
   });
   // 既読位置の更新(別のタブ・端末の既読を、反映する。サーバーの値で置き換えるので、冪等)
   socket.on('read:updated', (payload) => {
@@ -366,6 +403,29 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         );
         const to = pathAfterWorkspaceRemoved(pathname.current, workspaceId);
         if (to) void navigateRef.current(to, { replace: true });
+      },
+      onMention: ({ messageId, channelId, workspaceId }) => {
+        // ブラウザの通知(許可されていて、いま、そのチャンネルの最新を見ていないとき。本文は出さない。FR-402)
+        if (
+          !shouldNotifyMention({
+            permission: permissionState(),
+            viewingChannelLatest: isViewingChannelLatest(channelId),
+          })
+        ) {
+          return;
+        }
+        const channel = queryClient
+          .getQueryData<ChannelResponse[]>(channelsKey(workspaceId))
+          ?.find((c) => c.id === channelId);
+        showMentionNotification({
+          api: browserNotification(),
+          channel,
+          messageId,
+          onOpen: () => {
+            window.focus();
+            void navigateRef.current(`/w/${workspaceId}/c/${channelId}`);
+          },
+        });
       },
       onChannelDeleted: (channelId, workspaceId, name) => {
         const to = pathAfterChannelDeleted(pathname.current, workspaceId, channelId);

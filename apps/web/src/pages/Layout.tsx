@@ -3,6 +3,7 @@ import { Link, Outlet } from 'react-router-dom';
 import { logout } from '../api/auth';
 import { errorMessage } from '../api/client';
 import { ME_QUERY_KEY, useMe } from '../api/me';
+import { NotificationButton } from '../chat/NotificationButton';
 import { RealtimeProvider, useConnectionStatus, useNotice } from '../chat/realtime';
 
 /** WebSocket が切れている間だけ、画面で知らせる(自動で再接続する) */
@@ -46,6 +47,7 @@ export function Layout() {
       <header>
         <Link to="/">RaiseChat</Link>
         <nav>
+          <NotificationButton />
           <Link to="/profile">{me?.displayName ?? 'プロフィール'}</Link>
           <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
             ログアウト
