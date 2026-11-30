@@ -37,6 +37,7 @@ const channel = (id: string, unreadCount = 0, mentionCount = 0): ChannelResponse
   peer: null,
   unreadCount,
   mentionCount,
+  muted: false,
 });
 const thread = (rootId: number, unreadCount = 0, lastReplyId = 10): ThreadSummary => ({
   rootId,
@@ -49,6 +50,7 @@ const thread = (rootId: number, unreadCount = 0, lastReplyId = 10): ThreadSummar
   replyCount: 1,
   unreadCount,
   lastReplyId,
+  channelMuted: false,
 });
 const message = (id: number, channelId: string, authorId: string, parentId: number | null = null) =>
   ({

@@ -51,12 +51,13 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: WorkspaceRou
                           JOIN messages m ON m.channel_id = cm.channel_id
                            AND m.parent_id IS NULL AND m.deleted_at IS NULL
                            AND m.user_id <> ${me}::uuid AND m.id > cm.last_read_message_id
-                         WHERE cm.user_id = ${me}::uuid)
+                         WHERE cm.user_id = ${me}::uuid AND cm.muted = false)
                 OR EXISTS (SELECT 1
                              FROM thread_members tm
                              JOIN messages root ON root.id = tm.root_message_id
                              JOIN channels c ON c.id = root.channel_id AND c.workspace_id = w.id
-                             JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = ${me}::uuid
+                             JOIN channel_members cm ON cm.channel_id = c.id
+                              AND cm.user_id = ${me}::uuid AND cm.muted = false
                              JOIN messages r ON r.parent_id = tm.root_message_id
                               AND r.deleted_at IS NULL AND r.user_id <> ${me}::uuid
                               AND r.id > tm.last_read_message_id

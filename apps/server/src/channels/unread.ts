@@ -6,12 +6,15 @@ export interface ChannelCounts {
   unreadCount: number;
   /** 未読の、自分宛のメンションの数(そのチャンネルの、トップレベルとスレッドの返信の両方。FR-402) */
   mentionCount: number;
+  /** 自分がミュートしているか(FR-403)。unreadCount は、ミュート中でも、実際の数 */
+  muted: boolean;
 }
 
 interface CountRow {
   channel_id: string;
   unread: number;
   mentions: number;
+  muted: boolean;
 }
 
 /**
@@ -31,6 +34,7 @@ export async function loadChannelCounts(
       : sql`c.id = ${scope.channelId}::uuid`;
   const rows = (await db.execute(sql`
     SELECT cm.channel_id AS channel_id,
+           cm.muted AS muted,
            (SELECT count(*)::int
               FROM messages m
              WHERE m.channel_id = cm.channel_id
@@ -50,6 +54,9 @@ export async function loadChannelCounts(
      WHERE cm.user_id = ${me}::uuid AND ${filter}
   `)) as unknown as CountRow[];
   return new Map(
-    rows.map((r) => [r.channel_id, { unreadCount: r.unread, mentionCount: r.mentions }]),
+    rows.map((r) => [
+      r.channel_id,
+      { unreadCount: r.unread, mentionCount: r.mentions, muted: r.muted },
+    ]),
   );
 }

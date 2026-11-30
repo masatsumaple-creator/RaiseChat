@@ -25,6 +25,7 @@ function channel(id: string, name: string, extra: Partial<ChannelResponse> = {})
     peer: null,
     unreadCount: 0,
     mentionCount: 0,
+    muted: false,
     ...extra,
   };
 }

@@ -30,6 +30,7 @@ const channel = (id: string, name: string): ChannelResponse => ({
   peer: null,
   unreadCount: 0,
   mentionCount: 0,
+  muted: false,
 });
 
 beforeEach(() => localStorage.clear());

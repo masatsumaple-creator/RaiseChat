@@ -19,6 +19,7 @@ export {
   createChannelSchema,
   createDmSchema,
   markReadSchema,
+  setMutedSchema,
 } from './channel';
 export type {
   AddChannelMemberRequest,
@@ -31,6 +32,8 @@ export type {
   DmPeer,
   MarkReadRequest,
   MarkReadResponse,
+  SetMutedRequest,
+  SetMutedResponse,
 } from './channel';
 export {
   ATTACHMENT_MAX_FILES,

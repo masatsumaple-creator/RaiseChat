@@ -83,6 +83,8 @@ export interface ServerToClientEvents {
   'channel:deleted': (payload: { channelId: string; workspaceId: string }) => void;
   /** 既読位置の更新(自分の user ルームへ。別のタブ・端末の表示を同期する。FR-401)。更新後の数つき */
   'read:updated': (payload: ReadUpdatedPayload) => void;
+  /** ミュートの設定・解除(自分の user ルームへ。別のタブ・端末の表示を同期する。FR-403) */
+  'channel:muted': (payload: { channelId: string; workspaceId: string; muted: boolean }) => void;
   'member:joined': (payload: { workspaceId: string; member: MemberResponse }) => void;
   'channel:created': (channel: ChannelResponse) => void;
   'channel:added': (channel: ChannelResponse) => void;

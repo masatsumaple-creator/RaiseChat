@@ -2,10 +2,12 @@ import {
   addChannelMemberSchema,
   createChannelSchema,
   createDmSchema,
+  setMutedSchema,
   type AdminChannelResponse,
   type ChannelMemberResponse,
   type ChannelResponse,
   type DmPeer,
+  type SetMutedResponse,
 } from '@raisechat/shared';
 import { and, asc, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -60,6 +62,7 @@ function toChannelResponse(row: ChannelRow, peer: DmPeer | null = null): Channel
     peer,
     unreadCount: 0,
     mentionCount: 0,
+    muted: false,
   };
 }
 
@@ -324,6 +327,7 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
         ...toChannelResponse(r, peers.get(r.id) ?? null),
         unreadCount: counts.get(r.id)?.unreadCount ?? 0,
         mentionCount: counts.get(r.id)?.mentionCount ?? 0,
+        muted: counts.get(r.id)?.muted ?? false,
       }));
     },
   );
@@ -396,6 +400,45 @@ export function registerChannelRoutes(app: FastifyInstance, deps: ChannelRouteDe
         await announceJoined(row.channel.id, userId, body);
       }
       return body;
+    },
+  );
+
+  // FR-403: 自分のミュートの設定・解除(冪等)。そのユーザーだけの設定で、他の参加者・他のチャンネルには、影響しない。
+  // 参加者でなければ 404(requireChannel)。ミュートは、既定チャンネル(general)・DM にも、設定できる。
+  // 変わったときだけ、自分の全ソケット(別のタブ・端末)へ知らせる
+  app.patch<{ Params: { ch: string } }>(
+    '/api/channels/:ch/me',
+    { preHandler: requireChannel(db) },
+    async (request): Promise<SetMutedResponse> => {
+      const { muted } = parseWith(setMutedSchema, request.body);
+      const channel = channelOf(request);
+      const me = authOf(request).user.id;
+      const changed = await db
+        .update(channelMembers)
+        .set({ muted })
+        .where(
+          and(
+            eq(channelMembers.channelId, channel.id),
+            eq(channelMembers.userId, me),
+            ne(channelMembers.muted, muted),
+          ),
+        )
+        .returning({ userId: channelMembers.userId });
+      if (changed.length > 0) {
+        realtime.emit(userRoom(me), 'channel:muted', {
+          channelId: channel.id,
+          workspaceId: channel.workspaceId,
+          muted,
+        });
+      } else {
+        // すでに、その状態。同時に退出・キックされていないことを確かめる(参加者でなければ 404)
+        const [row] = await db
+          .select({ muted: channelMembers.muted })
+          .from(channelMembers)
+          .where(and(eq(channelMembers.channelId, channel.id), eq(channelMembers.userId, me)));
+        if (!row) throw notFound();
+      }
+      return { muted };
     },
   );
 

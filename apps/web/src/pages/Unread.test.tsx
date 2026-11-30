@@ -43,6 +43,7 @@ function channel(
     peer: null,
     unreadCount,
     mentionCount,
+    muted: false,
     ...extra,
   };
 }
@@ -129,6 +130,7 @@ describe('ThreadsPage(スレッドの一覧。FR-401)', () => {
     replyCount: 2,
     unreadCount: 0,
     lastReplyId: 10,
+    channelMuted: false,
     ...extra,
   });
 
