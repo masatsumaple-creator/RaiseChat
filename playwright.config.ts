@@ -22,8 +22,10 @@ export default defineConfig({
   // 絞って実行: pnpm test:e2e --project=firefox
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    // Firefox・WebKit は、前面にない相手のページの、タイマー・描画が間引かれる(1 秒単位)。反映が、数段、続くと、既定の 5 秒の待ちを超えるため、10 秒にする
+    // (実際の利用は、前面のタブなので、遅くならない。Chromium は、間引かれず、5 秒のまま)
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, expect: { timeout: 10_000 } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, expect: { timeout: 10_000 } },
   ],
   webServer: [
     {
