@@ -87,6 +87,14 @@ export function registerThreadRoutes(app: FastifyInstance, deps: ThreadRouteDeps
           .insert(threadMembers)
           .values(members.map((userId) => ({ rootMessageId: target.id, userId })))
           .onConflictDoNothing();
+        // 返信した人の既読位置は、その返信の ID まで進める(自分が投稿した時点で、そのスレッドを見ているため。
+        // 戻さない。設計書 §12 の決めること(2))。親の投稿者などの、ほかの人は、そのまま(新しい返信は、未読)
+        await tx
+          .update(threadMembers)
+          .set({
+            lastReadMessageId: sql`GREATEST(${threadMembers.lastReadMessageId}, ${inserted!.id})`,
+          })
+          .where(and(eq(threadMembers.rootMessageId, target.id), eq(threadMembers.userId, me.id)));
         const [count] = await tx
           .select({ n: sql<number>`count(*)::int` })
           .from(messages)

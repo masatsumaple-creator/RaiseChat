@@ -124,3 +124,38 @@ export interface ReplyPageResponse {
   /** 次のページを取るための cursor(これより新しい返信を取る)。なければ null */
   nextCursor: number | null;
 }
+
+/** POST /messages/:id/thread/read の本文(FR-401)。見た中で、最新の返信の ID */
+export const markThreadReadSchema = z.strictObject({
+  messageId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+export type MarkThreadReadRequest = z.infer<typeof markThreadReadSchema>;
+
+/** POST /messages/:id/thread/read の応答 */
+export interface MarkThreadReadResponse {
+  /** 自分が ThreadMember なら、更新後の既読位置。そうでなければ null */
+  lastReadMessageId: number | null;
+  unreadCount: number;
+  /** そのチャンネルの、未読のメンション数 */
+  mentionCount: number;
+}
+
+/** 自分が参加しているスレッド(GET /workspaces/:ws/threads。サイドバーの「スレッド」項目。FR-401) */
+export interface ThreadSummary {
+  rootId: number;
+  channelId: string;
+  channelType: 'public' | 'private' | 'dm';
+  channelName: string | null;
+  /** DM なら、相手の表示名 */
+  peerName: string | null;
+  /** 親の本文。削除済みなら null */
+  rootBody: string | null;
+  /** 親の投稿者。削除済みなら null */
+  rootAuthor: MessageAuthor | null;
+  /** 削除済みでない返信の数 */
+  replyCount: number;
+  /** 未読の返信の数(既読位置より新しく、自分以外が投稿した、削除済みでないもの) */
+  unreadCount: number;
+  /** 最新の返信の ID(並び順。返信がなければ null) */
+  lastReplyId: number | null;
+}

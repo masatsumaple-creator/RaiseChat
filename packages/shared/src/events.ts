@@ -13,15 +13,29 @@ export interface UserUpdatedPayload {
   avatarUrl: string | null;
 }
 
-/** read:updated のペイロード(チャンネルの既読。スレッドの既読は、T33 で足す) */
-export interface ReadUpdatedPayload {
-  kind: 'channel';
-  channelId: string;
-  workspaceId: string;
-  lastReadMessageId: number;
-  unreadCount: number;
-  mentionCount: number;
-}
+/** read:updated のペイロード: チャンネルの既読と、スレッドの既読(FR-401) */
+export type ReadUpdatedPayload =
+  | {
+      kind: 'channel';
+      channelId: string;
+      workspaceId: string;
+      lastReadMessageId: number;
+      unreadCount: number;
+      mentionCount: number;
+    }
+  | {
+      kind: 'thread';
+      /** スレッドの親(トップレベル)の ID */
+      rootId: number;
+      channelId: string;
+      workspaceId: string;
+      /** 自分が ThreadMember なら、更新後の既読位置。そうでなければ null(メンションの既読だけ) */
+      lastReadMessageId: number | null;
+      /** そのスレッドの、未読の返信の数 */
+      unreadCount: number;
+      /** そのチャンネルの、未読のメンション数(スレッドの返信内のメンションを既読にした結果) */
+      mentionCount: number;
+    };
 
 /** reaction:added / reaction:removed のペイロード */
 export interface ReactionEventPayload extends ReactionSummary {
