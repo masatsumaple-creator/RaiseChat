@@ -11,6 +11,7 @@ import { InvitePage } from './pages/InvitePage';
 import { Layout } from './pages/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { RecoverPage } from './pages/RecoverPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { WorkspaceHome } from './pages/WorkspaceHome';
 import { WorkspaceShell } from './pages/WorkspaceShell';
@@ -29,6 +30,7 @@ export function App() {
       <Route element={<PublicOnly />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/recover" element={<RecoverPage />} />
       </Route>
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
