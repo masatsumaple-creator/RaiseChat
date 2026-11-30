@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { UnreadBadges } from '../chat/UnreadBadges';
 import { channelLabel } from './channel-label';
 
-/** チャンネル・DM へのリンク。未読があれば、太字にして、未読数とメンション数のバッジを付ける(FR-401、402) */
+/** チャンネル・DM へのリンク。未読があれば、太字にして、未読数とメンション数のバッジを付ける(FR-401、402)。ミュート中は、薄く表示して、未読数を出さない(FR-403) */
 function ChannelLink({
   base,
   channel,
@@ -13,15 +13,25 @@ function ChannelLink({
   channel: ChannelResponse;
   current: boolean;
 }) {
-  const hasUnread = channel.unreadCount > 0 || channel.mentionCount > 0;
+  // ミュート中は、未読数のバッジと太字を出さない。メンションは、出す(FR-403)
+  const unread = channel.muted ? 0 : channel.unreadCount;
+  const hasUnread = unread > 0 || channel.mentionCount > 0;
+  const className = [hasUnread ? 'unread' : '', channel.muted ? 'muted' : '']
+    .filter(Boolean)
+    .join(' ');
   return (
     <Link
       to={`${base}/c/${channel.id}`}
       aria-current={current ? 'page' : undefined}
-      className={hasUnread ? 'unread' : undefined}
+      className={className || undefined}
     >
       {channelLabel(channel)}
-      <UnreadBadges unread={channel.unreadCount} mention={channel.mentionCount} />
+      {channel.muted && (
+        <span role="img" aria-label="ミュート中" className="muted-mark">
+          🔕
+        </span>
+      )}
+      <UnreadBadges unread={unread} mention={channel.mentionCount} />
     </Link>
   );
 }

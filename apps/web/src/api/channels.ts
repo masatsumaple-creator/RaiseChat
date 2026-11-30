@@ -9,6 +9,7 @@ import type {
   MessageResponse,
   ReactionSummary,
   ReplyPageResponse,
+  SetMutedResponse,
   ThreadSummary,
 } from '@raisechat/shared';
 import { apiFetch } from './client';
@@ -35,6 +36,10 @@ export const createChannel = (workspaceId: string, request: CreateChannelRequest
 
 export const joinChannel = (channelId: string) =>
   apiFetch<ChannelResponse>(`/api/channels/${channelId}/join`, { method: 'POST' });
+
+/** 自分のミュートの設定・解除(FR-403) */
+export const setChannelMutedApi = (channelId: string, muted: boolean) =>
+  apiFetch<SetMutedResponse>(`/api/channels/${channelId}/me`, { method: 'PATCH', json: { muted } });
 
 export const leaveChannel = (channelId: string) =>
   apiFetch<void>(`/api/channels/${channelId}/leave`, { method: 'POST' });

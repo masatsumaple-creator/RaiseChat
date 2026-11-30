@@ -8,6 +8,8 @@ import {
   markWorkspaceUnread,
   badgeText,
   setChannelCounts,
+  setChannelMuted,
+  isChannelMuted,
   setThreadUnread,
   totalThreadUnread,
 } from './unread-cache';
@@ -174,5 +176,32 @@ describe('ワークスペースの一覧(横断のバッジ。FR-207)', () => {
     expect(markWorkspaceUnread(list, 'b')).toBe(list);
     expect(markWorkspaceUnread(list, 'zzz')).toBe(list);
     expect(markWorkspaceUnread(undefined, 'a')).toBeUndefined();
+  });
+});
+
+describe('ミュート(FR-403)', () => {
+  it('ミュートの状態を置き換える(冪等)。ほかのチャンネルは変えない。一覧にない・一覧がないときは何もしない', () => {
+    const list = [channel('a'), channel('b')];
+    const next = setChannelMuted(list, 'a', true)!;
+    expect(next.map((c) => c.muted)).toEqual([true, false]);
+    expect(next[1]).toBe(list[1]);
+    expect(setChannelMuted(next, 'a', true)).toBe(next);
+    expect(setChannelMuted(list, 'zzz', true)).toBe(list);
+    expect(setChannelMuted(undefined, 'a', true)).toBeUndefined();
+  });
+
+  it('isChannelMuted: ミュート中なら true。一覧にない・一覧がないときは false', () => {
+    const list = [{ ...channel('a'), muted: true }, channel('b')];
+    expect(isChannelMuted(list, 'a')).toBe(true);
+    expect(isChannelMuted(list, 'b')).toBe(false);
+    expect(isChannelMuted(list, 'zzz')).toBe(false);
+    expect(isChannelMuted(undefined, 'a')).toBe(false);
+  });
+
+  it('「スレッド」のバッジの合計は、ミュート中のチャンネルのスレッドを含めない', () => {
+    const muted = { ...thread(2, 4), channelMuted: true };
+    expect(totalThreadUnread([thread(1, 3), muted, thread(3, 2)])).toBe(5);
+    expect(totalThreadUnread([muted])).toBe(0);
+    expect(totalThreadUnread(undefined)).toBe(0);
   });
 });

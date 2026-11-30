@@ -9,10 +9,11 @@ import {
   leaveChannel,
   listChannelMembers,
   listChannels,
+  setChannelMutedApi,
 } from '../api/channels';
 import { errorMessage } from '../api/client';
 import { useMe } from '../api/me';
-import { listMembers, membersKey } from '../api/workspaces';
+import { listMembers, membersKey, WORKSPACES_KEY } from '../api/workspaces';
 import { MessageList } from '../chat/MessageList';
 import { ThreadPanel } from '../chat/ThreadPanel';
 import { channelLabel } from './channel-label';
@@ -125,6 +126,15 @@ export function ChannelPage() {
     },
   });
 
+  const toggleMute = useMutation({
+    mutationFn: (muted: boolean) => setChannelMutedApi(chId!, muted),
+    onSuccess: async () => {
+      // 未読数・横断のバッジは、サーバーの値で取り直す(ミュート中は、未読を足していないため)
+      await queryClient.invalidateQueries({ queryKey: channelsKey(workspace.id) });
+      void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+    },
+  });
+
   if (channels.isPending) return <p role="status">読み込み中…</p>;
   if (channels.isError) return <p role="alert">{errorMessage(channels.error)}</p>;
   // 参加していない・存在しないチャンネルは、区別せず、同じ案内にする(存在を隠す)
@@ -141,6 +151,15 @@ export function ChannelPage() {
     <main className="channel">
       <header className="channel-header">
         <h2>{channelLabel(channel)}</h2>
+        <button
+          type="button"
+          aria-pressed={channel.muted}
+          disabled={toggleMute.isPending}
+          onClick={() => toggleMute.mutate(!channel.muted)}
+        >
+          {channel.muted ? 'ミュートを解除' : 'ミュートする'}
+        </button>
+        {toggleMute.isError && <p role="alert">{errorMessage(toggleMute.error)}</p>}
         {!channel.isDefault && channel.type !== 'dm' && (
           <button type="button" disabled={leave.isPending} onClick={() => leave.mutate()}>
             退出

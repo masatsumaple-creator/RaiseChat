@@ -86,9 +86,26 @@ export function applyThreadReply(
   return { threads: [next, ...threads.filter((_, i) => i !== index)], found: true };
 }
 
-/** 未読のスレッドが、1 つでもあるか(「スレッド」の項目のバッジ) */
+/** チャンネル・DM の、ミュートの状態を置き換える(channel:muted・切り替えの応答。冪等) */
+export function setChannelMuted(
+  list: ChannelResponse[] | undefined,
+  channelId: string,
+  muted: boolean,
+): ChannelResponse[] | undefined {
+  if (!list) return list;
+  const index = list.findIndex((c) => c.id === channelId);
+  if (index < 0 || list[index]!.muted === muted) return list;
+  return list.map((c, i) => (i === index ? { ...c, muted } : c));
+}
+
+/** そのチャンネルが、ミュート中か(一覧にないときは、ミュートでないとみなす) */
+export function isChannelMuted(list: ChannelResponse[] | undefined, channelId: string): boolean {
+  return list?.find((c) => c.id === channelId)?.muted ?? false;
+}
+
+/** 未読のスレッドの返信の合計(「スレッド」の項目のバッジ)。ミュート中のチャンネルのスレッドは、含めない(FR-403) */
 export function totalThreadUnread(threads: ThreadSummary[] | undefined): number {
-  return (threads ?? []).reduce((n, t) => n + t.unreadCount, 0);
+  return (threads ?? []).reduce((n, t) => (t.channelMuted ? n : n + t.unreadCount), 0);
 }
 
 /** 表示用: 99 を超えたら 99+(FR-401。設計書 §12 の決めること(3)) */

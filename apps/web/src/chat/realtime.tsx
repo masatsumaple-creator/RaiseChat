@@ -51,6 +51,8 @@ import {
 import {
   addChannelMention,
   addChannelUnread,
+  isChannelMuted,
+  setChannelMuted,
   addWorkspaceMention,
   applyThreadReply,
   markWorkspaceUnread,
@@ -111,6 +113,15 @@ function markUnreadInWorkspaceList(queryClient: QueryClient, channelId: string) 
   );
 }
 
+/** キャッシュにある一覧で、そのチャンネルが、ミュート中か */
+function channelIsMuted(queryClient: QueryClient, channelId: string): boolean {
+  const lists = queryClient.getQueriesData<ChannelResponse[]>({
+    queryKey: ['channels'],
+    predicate: (q) => q.queryKey.length === 2,
+  });
+  return lists.some(([, list]) => isChannelMuted(list, channelId));
+}
+
 /** 未読数・メンション数・スレッドの未読を、サーバーから取り直す(削除など、足し引きでは分からないとき) */
 function refetchCounts(queryClient: QueryClient) {
   void queryClient.invalidateQueries({
@@ -151,9 +162,11 @@ export function applyServerEvents(
 ) {
   socket.on('message:created', (message) => {
     // 未読数: 他の人の投稿で、いま、そのチャンネルの最新を見ているとき(見ている間は、既読にするため)を除いて、足す
+    // ミュート中のチャンネルは、足さない(メンションは、mention:created で足す。FR-403)
     if (
       message.author.id !== queryClient.getQueryData<MeResponse>(ME_QUERY_KEY)?.id &&
-      !isViewingChannelLatest(message.channelId)
+      !isViewingChannelLatest(message.channelId) &&
+      !channelIsMuted(queryClient, message.channelId)
     ) {
       updateChannelLists(queryClient, (list) => addChannelUnread(list, message.channelId));
       markUnreadInWorkspaceList(queryClient, message.channelId);
@@ -320,6 +333,13 @@ export function applyServerEvents(
         setThreadUnread(threads, payload.rootId, payload.unreadCount),
       );
     }
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+  });
+  // ミュートの設定・解除(別のタブ・端末の操作も、反映する)。ミュート中は、未読を足さずに、数が実際とずれるため、
+  // 一覧(未読数)と、横断のバッジを、サーバーの値で取り直す
+  socket.on('channel:muted', ({ channelId, workspaceId, muted }) => {
+    updateChannelLists(queryClient, (list) => setChannelMuted(list, channelId, muted));
+    void queryClient.invalidateQueries({ queryKey: channelsKey(workspaceId) });
     void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
   });
   socket.on('channel:created', (channel) => {
