@@ -4,6 +4,7 @@ import type {
   InvitationCreatedResponse,
   InvitationPreviewResponse,
   InvitationResponse,
+  KickedMemberResponse,
   MemberResponse,
   WorkspaceResponse,
 } from '@raisechat/shared';
@@ -57,3 +58,17 @@ export function useWorkspaces() {
     retry: false,
   });
 }
+
+export const kickedKey = (id: string) => ['workspaces', id, 'kicked'] as const;
+
+/** メンバーのキック(FR-302。オーナーのみ) */
+export const kickMember = (workspaceId: string, userId: string) =>
+  apiFetch<void>(`/api/workspaces/${workspaceId}/members/${userId}/kick`, { method: 'POST' });
+
+/** キック済みの一覧(FR-304。オーナーのみ) */
+export const listKicked = (workspaceId: string, signal?: AbortSignal) =>
+  apiFetch<KickedMemberResponse[]>(`/api/workspaces/${workspaceId}/kicked`, { signal });
+
+/** キックの解除(FR-304。オーナーのみ)。解除しただけでは参加せず、新しい招待リンクで再参加する */
+export const unkickMember = (workspaceId: string, userId: string) =>
+  apiFetch<void>(`/api/workspaces/${workspaceId}/kicked/${userId}`, { method: 'DELETE' });
