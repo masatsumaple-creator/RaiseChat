@@ -152,11 +152,23 @@ export function buildApp({
     // 登録は、同じ接続元から、15 分に 10 回まで(設計書 §4.1。回数は T5 で決めた。E2E だけ、環境変数で引き上げる)
     registerLimiter: new RateLimiter({ limit: config.registerRateLimit, windowMs: 15 * 60 * 1000 }),
     // ログインは、同じ接続元とユーザー名の組で 15 分に 5 回、同じ接続元全体で 15 分に 30 回まで(FR-005 と同じ基準)
-    loginPairLimiter: new RateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 }),
-    loginIpLimiter: new RateLimiter({ limit: 30, windowMs: 15 * 60 * 1000 }),
+    loginPairLimiter: new RateLimiter({
+      limit: 5 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
+    loginIpLimiter: new RateLimiter({
+      limit: 30 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
     // 再設定も、同じ基準(FR-005): 接続元とユーザー名の組で 15 分に 5 回、接続元の全体で 15 分に 30 回まで
-    recoverPairLimiter: new RateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 }),
-    recoverIpLimiter: new RateLimiter({ limit: 30, windowMs: 15 * 60 * 1000 }),
+    recoverPairLimiter: new RateLimiter({
+      limit: 5 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
+    recoverIpLimiter: new RateLimiter({
+      limit: 30 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
   });
 
   // 実体の削除を、すぐに試す。失敗しても、削除キューに残り、定期処理で再試行される
@@ -193,8 +205,14 @@ export function buildApp({
     db,
     realtime,
     // 無効なトークンの試行だけを数える。ユーザー単位で 15 分に 10 回、接続元の全体で 15 分に 30 回まで(設計書 §4.1)
-    failureUserLimiter: new RateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 }),
-    failureIpLimiter: new RateLimiter({ limit: 30, windowMs: 15 * 60 * 1000 }),
+    failureUserLimiter: new RateLimiter({
+      limit: 10 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
+    failureIpLimiter: new RateLimiter({
+      limit: 30 * config.rateLimitFactor,
+      windowMs: 15 * 60 * 1000,
+    }),
   });
 
   return app;

@@ -203,3 +203,39 @@ describe('RealtimeProvider: メンションのブラウザの通知(FR-402)', ()
     ).not.toThrow();
   });
 });
+
+describe('RealtimeProvider: 接続のたびの取り直し(設計書 §6.5)', () => {
+  function renderWithClient() {
+    const client = new QueryClient();
+    const invalidated = vi.spyOn(client, 'invalidateQueries');
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/w/ws1/c/c1']}>
+          <RealtimeProvider>
+            <p>画面</p>
+          </RealtimeProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const keys = () => invalidated.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    return { client, invalidated, keys };
+  }
+
+  it('初回の接続でも、一覧とメッセージを、REST で取り直す(画面を開いて取ってから、接続が確立するまでの変化を、取りこぼさない)', () => {
+    const { invalidated, keys } = renderWithClient();
+    expect(invalidated).not.toHaveBeenCalled(); // 接続の前は、何もしない
+    act(() => sockets[0]!.handlers.connect!());
+    for (const key of ['workspaces', 'channels', 'threads', 'messages', 'replies']) {
+      expect(keys()).toContain(JSON.stringify([key]));
+    }
+  });
+
+  it('再接続でも、同じく、取り直す', () => {
+    const { invalidated } = renderWithClient();
+    act(() => sockets[0]!.handlers.connect!());
+    const first = invalidated.mock.calls.length;
+    act(() => sockets[0]!.handlers.disconnect!('transport close'));
+    act(() => sockets[0]!.handlers.connect!());
+    expect(invalidated.mock.calls.length).toBe(first * 2);
+  });
+});

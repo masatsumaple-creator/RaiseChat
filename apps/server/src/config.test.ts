@@ -25,6 +25,17 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ REGISTER_RATE_LIMIT: '0' })).toThrow();
   });
 
+  it('レート制限の倍率は、既定 1。環境変数で上げられる(E2E 用)。1 未満は、エラー', () => {
+    expect(loadConfig({}).rateLimitFactor).toBe(1);
+    expect(loadConfig({ RATE_LIMIT_FACTOR: '1000' }).rateLimitFactor).toBe(1000);
+    expect(() => loadConfig({ RATE_LIMIT_FACTOR: '0' })).toThrow();
+    // 本番では、制限を弱める倍率を、受け付けない
+    expect(() => loadConfig({ ...PRODUCTION_ENV, RATE_LIMIT_FACTOR: '10' })).toThrow(
+      'RATE_LIMIT_FACTOR',
+    );
+    expect(loadConfig({ ...PRODUCTION_ENV, RATE_LIMIT_FACTOR: '1' }).rateLimitFactor).toBe(1);
+  });
+
   it('許可するオリジンは、カンマ区切りで複数指定でき、正規化される', () => {
     const config = loadConfig({
       ALLOWED_ORIGIN: 'https://chat.example.com/, http://localhost:5173/path',

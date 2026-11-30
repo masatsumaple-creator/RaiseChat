@@ -27,6 +27,8 @@ const envSchema = z.object({
   STORAGE_DIR: z.string().min(1).default('./storage'),
   /** 画面のビルド(apps/web の dist)の場所。未設定なら、本番だけ、既定の場所(apps/web/dist)から配信する */
   WEB_DIST_DIR: z.string().min(1).optional(),
+  /** ログイン・再設定・招待のレート制限の上限に掛ける倍率。既定は 1。E2E テストが、同じ接続元から何度も試すために、引き上げる(本番では、1 以外は拒否する) */
+  RATE_LIMIT_FACTOR: z.coerce.number().int().min(1).default(1),
   /** 登録の回数の上限(同じ接続元から、15 分あたり)。既定は 10。E2E テストが、多くのユーザーを作るために、引き上げる */
   REGISTER_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
 });
@@ -40,6 +42,8 @@ export interface Config {
   trustedProxies: string[];
   storageDir: string;
   registerRateLimit: number;
+  /** レート制限の上限の倍率(RATE_LIMIT_FACTOR) */
+  rateLimitFactor: number;
   /** 画面のビルドの場所(WEB_DIST_DIR)。未設定なら undefined */
   webDistDir: string | undefined;
   isProduction: boolean;
@@ -83,6 +87,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     }
     return url.origin;
   });
+  if (e.NODE_ENV === 'production' && e.RATE_LIMIT_FACTOR !== 1) {
+    // レート制限(FR-005)を弱めてしまうため、本番では、E2E 用の倍率を、受け付けない
+    throw new Error('環境変数が不正です: 本番では、RATE_LIMIT_FACTOR を 1 以外にできません');
+  }
   if (e.NODE_ENV === 'production') {
     // Cookie の Secure 属性・HSTS は、HTTPS を前提とする。http は、手元の確認(localhost)だけ
     const insecure = allowedOrigins.filter((origin) => {
@@ -109,6 +117,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trustedProxies: splitList(e.TRUSTED_PROXIES),
     storageDir: e.STORAGE_DIR,
     registerRateLimit: e.REGISTER_RATE_LIMIT,
+    rateLimitFactor: e.RATE_LIMIT_FACTOR,
     webDistDir: e.WEB_DIST_DIR,
     isProduction: e.NODE_ENV === 'production',
   };

@@ -41,7 +41,10 @@ test('二人が同じワークスペースで、リロードなしに、投稿�
   await sendMessage(owner, 'こんにちは、ゲストさん');
   await expect(messagesOf(guest).getByText('こんにちは、ゲストさん')).toBeVisible();
   const elapsed = Date.now() - started;
-  expect(elapsed, `投稿から相手の画面に表示されるまで ${elapsed}ms`).toBeLessThan(2000);
+  // 目標は 1 秒。判定は 2 秒。Firefox・WebKit は、画面が前面にない相手のページの描画が、1 秒単位に間引かれ(バックグラウンドのタイマーの制限)、
+  // 2.5 秒前後かかる。実際の利用(前面のタブ)の遅さではないため、この 2 つのエンジンだけ、判定を 5 秒にする(Chromium は 2 秒のまま)
+  const limit = test.info().project.name === 'chromium' ? 2000 : 5000;
+  expect(elapsed, `投稿から相手の画面に表示されるまで ${elapsed}ms`).toBeLessThan(limit);
   // 自分の画面にも出て、入力欄は空になる
   await expect(messagesOf(owner).getByText('こんにちは、ゲストさん')).toBeVisible();
   await expect(owner.getByRole('textbox', { name: 'メッセージ' })).toHaveValue('');
