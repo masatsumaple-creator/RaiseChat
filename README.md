@@ -109,7 +109,7 @@ pnpm backup            # DATABASE_URL の DB を、BACKUP_DIR(既定 ./backups)�
 
 - 出力: `raisechat-YYYYMMDD-HHMMSS.dump`(UTC。`pg_dump` のカスタム形式。圧縮つき)。書き込み中は別の名前で書き、終わってから改名する(失敗しても、壊れたファイルが残らない)
 - 世代: 新しい順に `BACKUP_KEEP` 個(既定 7)を残し、古いものを消す。1 日 1 回なら、7 日分
-- 必要なもの: `pg_dump`(PostgreSQL のクライアント。サーバーと同じ 16)。ないときは、動いている PostgreSQL のコンテナ(名前に `postgres` を含むもの。または `PG_DOCKER_CONTAINER`)の中のものを使う
+- 必要なもの: `pg_dump`・`pg_restore`(PostgreSQL のクライアント。**サーバーと同じバージョン(16)**を使う。新しいバージョンのダンプは、古いサーバーに戻せない)。複数のバージョンが入っているときは、`PG_BIN_DIR`(例: `/usr/lib/postgresql/16/bin`)で、ディレクトリを指定する。ないときは、動いている PostgreSQL のコンテナ(名前に `postgres` を含むもの。または `PG_DOCKER_CONTAINER`)の中のものを使う
 - 定期実行の例(cron。毎日 3:00): `0 3 * * * cd /srv/raisechat && DATABASE_URL=... BACKUP_DIR=/var/backups/raisechat pnpm backup`
 - 保存先は、DB とは別のディスク・別のマシンにする(同じディスクだと、ディスクの故障で、両方失う)
 

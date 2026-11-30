@@ -92,6 +92,9 @@ describe('画面の配信(設計書 §13 T44 (1))', () => {
     expect(second.statusCode).toBe(304);
     expect(second.body).toBe('');
     expect((await get(app, '/', { 'if-none-match': 'W/"other"' })).statusCode).toBe(200);
+    // 複数の値・* も、扱う
+    expect((await get(app, '/', { 'if-none-match': `W/"x", ${etag}` })).statusCode).toBe(304);
+    expect((await get(app, '/', { 'if-none-match': '*' })).statusCode).toBe(304);
   });
 
   it('/ と、存在しない画面の経路(SPA のルーティング)は、index.html を返す', async () => {

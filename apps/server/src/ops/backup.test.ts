@@ -220,6 +220,19 @@ describe('バックアップと復元の往復', () => {
   }, 60_000);
 });
 
+describe('ツールの選び方', () => {
+  it('PG_BIN_DIR が指定されて、使えないときは、別のものに切り替えず、エラー(別のバージョンのダンプを取らない)', async () => {
+    await expect(detectPgMode({ PG_BIN_DIR: path.join(dir, 'no-such-bin') })).rejects.toThrow();
+  });
+
+  it('PG_DOCKER_CONTAINER が指定されたら、それを使う', async () => {
+    expect(await detectPgMode({ PG_DOCKER_CONTAINER: 'my-postgres' })).toEqual({
+      kind: 'docker',
+      container: 'my-postgres',
+    });
+  });
+});
+
 describe('世代の管理', () => {
   it('ファイル名は、UTC の日時。名前の順が、新しい順', () => {
     expect(backupFileName(new Date('2026-12-31T23:59:59Z'))).toBe('raisechat-20261231-235959.dump');

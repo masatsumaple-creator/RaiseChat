@@ -69,6 +69,13 @@ async function fileInfo(file: string) {
   }
 }
 
+/** If-None-Match(カンマ区切りの複数の値・*)に、ETag が当たるか(弱い比較) */
+function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const strip = (v: string) => v.trim().replace(/^W\//, '');
+  return header.split(',').some((v) => v.trim() === '*' || strip(v) === strip(etag));
+}
+
 function sendFile(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -78,7 +85,7 @@ function sendFile(
 ) {
   const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
   void reply.header('etag', etag).header('cache-control', cache);
-  if (request.headers['if-none-match'] === etag) return reply.status(304).send();
+  if (matchesEtag(request.headers['if-none-match'], etag)) return reply.status(304).send();
   void reply
     .header(
       'content-type',

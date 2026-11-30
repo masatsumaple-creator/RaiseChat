@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { dumpDatabase, type PgMode } from './pg-tools';
 
@@ -47,13 +47,15 @@ export async function runBackup(
   const keep = options.keep ?? 7;
   if (!Number.isInteger(keep) || keep < 1)
     throw new Error('残す世代の数(keep)は、1 以上の整数にしてください');
-  await mkdir(options.backupDir, { recursive: true });
+  // 全データを含むので、所有者だけが読める権限にする(Windows では、効かない)
+  await mkdir(options.backupDir, { recursive: true, mode: 0o700 });
 
   const name = backupFileName(options.now ?? new Date());
   const final = path.join(options.backupDir, name);
   const partial = `${final}.partial`;
   try {
     await dumpDatabase(options.databaseUrl, partial, options.mode);
+    await chmod(partial, 0o600);
     await rename(partial, final);
   } catch (error) {
     await rm(partial, { force: true });

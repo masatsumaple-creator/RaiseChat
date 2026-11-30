@@ -25,9 +25,9 @@ const envSchema = z.object({
   TRUSTED_PROXIES: z.string().default(''),
   /** アップロードされたファイルの保存先(ローカルディスク。設計書 §1)。相対パスは、起動した場所から */
   STORAGE_DIR: z.string().min(1).default('./storage'),
-  /** 登録の回数の上限(同じ接続元から、15 分あたり)。既定は 10。E2E テストが、多くのユーザーを作るために、引き上げる */
   /** 画面のビルド(apps/web の dist)の場所。未設定なら、本番だけ、既定の場所(apps/web/dist)から配信する */
   WEB_DIST_DIR: z.string().min(1).optional(),
+  /** 登録の回数の上限(同じ接続元から、15 分あたり)。既定は 10。E2E テストが、多くのユーザーを作るために、引き上げる */
   REGISTER_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
 });
 

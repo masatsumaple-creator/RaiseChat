@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
+import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 /**
@@ -8,7 +9,12 @@ import { pipeline } from 'node:stream/promises';
  * - docker: 手元の開発で、ツールを入れていないとき、docker compose の PostgreSQL のコンテナの中のツールを使う
  * パスワードは、コマンドの引数ではなく、環境変数(PGPASSWORD)で渡す。
  */
-export type PgMode = { kind: 'local' } | { kind: 'docker'; container: string };
+export type PgMode =
+  | {
+      kind: 'local';
+      /** pg_dump・pg_restore のあるディレクトリ(未指定なら PATH から) */ binDir?: string;
+    }
+  | { kind: 'docker'; container: string };
 
 function exec(command: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -21,14 +27,20 @@ function exec(command: string, args: string[]): Promise<string> {
 /**
  * 使うツールを決める。
  * 1. 環境変数 PG_DOCKER_CONTAINER があれば、そのコンテナ
- * 2. このマシンに pg_dump があれば、local
- * 3. 実行中の PostgreSQL のコンテナ(名前に postgres を含む)があれば、それ
+ * 2. 環境変数 PG_BIN_DIR があれば、そのディレクトリの pg_dump・pg_restore(複数のバージョンを入れているとき、サーバーと同じ 16 を指定する)
+ * 3. このマシンに pg_dump があれば、local
+ * 4. 実行中の PostgreSQL のコンテナ(名前に postgres を含む)があれば、それ
  * どれもなければ、エラー(入れ方を示す)。
  */
 export async function detectPgMode(
   env: Record<string, string | undefined> = process.env,
 ): Promise<PgMode> {
   if (env.PG_DOCKER_CONTAINER) return { kind: 'docker', container: env.PG_DOCKER_CONTAINER };
+  if (env.PG_BIN_DIR) {
+    // 指定されたのに使えないときは、黙って別のものに切り替えず、エラーにする(別のバージョンのダンプを、取らないため)
+    await exec(path.join(env.PG_BIN_DIR, 'pg_dump'), ['--version']);
+    return { kind: 'local', binDir: env.PG_BIN_DIR };
+  }
   try {
     await exec('pg_dump', ['--version']);
     return { kind: 'local' };
@@ -71,7 +83,7 @@ function command(mode: PgMode, tool: 'pg_dump' | 'pg_restore', conn: Connection,
   const env = { ...process.env, PGPASSWORD: conn.password };
   if (mode.kind === 'local') {
     return {
-      file: tool,
+      file: mode.binDir ? path.join(mode.binDir, tool) : tool,
       args: [
         '--host',
         conn.host,
