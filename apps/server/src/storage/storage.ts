@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * ファイルの保存先のインターフェース(設計書 §1)。開発はローカルディスク、本番は S3 互換に、差し替える。
+ * ファイルの保存先のインターフェース(設計書 §1)。実装は、ローカルディスクのみ(本番も STORAGE_DIR。S3 互換は未実装で、必要になったら、このインターフェースで足す)。
  * キーは、`/` 区切りの相対パス(例: avatars/<ユーザー ID>/<uuid>.png)。
  */
 export interface Storage {
