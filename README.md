@@ -1,5 +1,18 @@
 # RaiseChat
 
+小規模のチーム向けの、ブラウザで使うチャットアプリ(個人開発。同時接続数十人、ワークスペース数個から十数個の規模)。要件は [docs/requirements.md](docs/requirements.md)、設計は [docs/design.md](docs/design.md)、要件ごとの確認(受入基準とテストの対応表)は [docs/acceptance.md](docs/acceptance.md)、セキュリティの対策は [docs/security.md](docs/security.md)。
+
+## 機能
+
+- **アカウント**: ユーザー名とパスワードで登録・ログイン・ログアウト。登録時にリカバリーコードを一度だけ表示し、パスワードを忘れたときは、ユーザー名とリカバリーコードで再設定できる(再設定すると、全端末のセッションが切れる)。表示名・ステータス・アバターの変更
+- **ワークスペース**: 複数のワークスペースに所属し、画面で切り替える。切り替えに、ほかのワークスペースのメンション数と未読のドットを表示する。オーナーは、期限・回数つきの招待リンクの発行と取り消し、メンバーのキックと解除、チャンネルの削除ができる
+- **チャンネルと DM**: パブリック・プライベートのチャンネル(参加・退出・招待)、同じワークスペース内の 1 対 1 の DM
+- **メッセージ**: 投稿・編集・削除、スレッド返信、マークダウン(HTML は無害化)、画像・動画の添付(画像 10MB・動画 50MB・1 投稿 5 ファイルまで)、絵文字リアクション、@メンション(入力中の補完・強調)、検索(日本語 2 文字から)。相手の画面には、リロードなしに(通常 1 秒以内に)反映される
+- **通知(ブラウザ上)**: チャンネル・DM・スレッドの未読数と、メンション数のバッジ。メンションは、ブラウザの通知(許可制)でも知らせる。チャンネルごとのミュート(未読バッジを出さない。メンションは通知する)
+- **運用**: 画面のビルドをサーバーが同じオリジンで配信、セキュリティヘッダ、レート制限、DB のバックアップと復元、終了の処理(後述)
+
+対応ブラウザ: 最新の Chrome / Edge / Firefox / Safari のデスクトップ版。
+
 ## 開発フロー
 
 1. `main` から作業ブランチを切る
@@ -17,13 +30,13 @@ corepack enable        # pnpm を使えるようにする(初回のみ。次の�
 pnpm install
 pnpm lint              # ESLint
 pnpm typecheck         # 型チェック
-pnpm test              # Vitest
+pnpm test              # Vitest(サーバー・画面・共通。先に pnpm db:up が必要。詳しくは「テスト」)
 pnpm format            # Prettier で整形
 ```
 
 注: Windows で Node.js を `C:\Program Files\nodejs` に入れている場合、`corepack enable` は、管理者権限がないと `EPERM` で失敗する。その場合は、代わりに `npm install -g pnpm@<バージョン>`(ユーザー領域に入るため、管理者権限は不要)を実行する。`<バージョン>` は、`package.json` の `packageManager` に書かれたバージョンに合わせる(例: `pnpm@12.23.0` なら `npm install -g pnpm@12.23.0`)。更新漏れを避けるため、バージョンは、ここに直接は書かない。
 
-構成: `apps/server`(API)、`apps/web`(画面)、`packages/shared`(共通コード)。設計は [docs/design.md](docs/design.md)、要件は [docs/requirements.md](docs/requirements.md) を参照。
+構成: `apps/server`(API・WebSocket)、`apps/web`(画面)、`packages/shared`(共通コード)、`e2e`(Playwright)、`docs`(要件・設計・受入基準の対応表・セキュリティ)。
 
 ## データベース(ローカル)
 
@@ -47,14 +60,28 @@ pnpm dev:server        # apps/server を、ファイルの変更を監視しな�
 
 `GET /health` で、動作を確認できる。GET 以外のリクエストは、`ALLOWED_ORIGIN` に一致する `Origin` ヘッダがないと、403 になる(CSRF 対策。設計書 §4.1)。
 
-## E2E テスト(Playwright)
+## テスト
+
+| 種類 | コマンド | 内容 |
+|---|---|---|
+| 単体・結合 | `pnpm test` | Vitest。サーバーは、実際の PostgreSQL(テストごとに一時的な DB を作る)に対する結合テスト。画面は、部品と、数の管理の単体テスト。先に `pnpm db:up` が必要 |
+| カバレッジ | `pnpm test:coverage` → `node scripts/coverage-key-files.mjs` | 重要なロジック(認可のガード・マークダウンの変換と無害化・メンションの解析・検索のエスケープ・既読と未読の集計・キック・添付の検証)のファイルごとの行・分岐の表を出す。目標は、行 90% 以上(CI に表示する。失敗の条件にはしない) |
+| E2E | `pnpm test:e2e` | Playwright。2 人の画面を、Chromium・Firefox・WebKit の 3 つのエンジンで動かす(下記) |
+| 受入基準 | `pnpm test`(`apps/server/src/acceptance.test.ts`) | [docs/acceptance.md](docs/acceptance.md) の、全 FR・非機能要件と、確かめるテストの対応表が、実在するテストを指していることを、機械的に確かめる |
+
+CI(`.github/workflows/ci.yml`)は、lint・型・フォーマット・テスト(カバレッジつき)・E2E(3 つのエンジン)・依存の監査(`pnpm audit`。重大度が高以上)を、すべて実行する。
+
+### E2E テスト(Playwright)
 
 ```sh
-pnpm exec playwright install chromium   # 初回のみ
-pnpm test:e2e                           # 先に pnpm db:up が必要
+pnpm exec playwright install chromium firefox webkit   # 初回のみ(Linux では、--with-deps を付ける)
+pnpm test:e2e                                          # 先に pnpm db:up が必要
+pnpm test:e2e --project=chromium                       # エンジンを絞る(chromium / firefox / webkit)
 ```
 
-専用の DB(`raisechat_e2e`。毎回、作り直す)と専用のポート(サーバー 3100・画面 5273)で、サーバーと画面を自動で起動する。開発用の DB・ポートには、触れない。
+専用の DB(`raisechat_e2e`。毎回、作り直す)と専用のポート(サーバー 3100・画面 5273)で、サーバーと画面を自動で起動する。開発用の DB・ポートには、触れない。E2E のサーバーだけ、レート制限の上限を引き上げている(`RATE_LIMIT_FACTOR`。同じ接続元から、続けて実行するため。本番では 1 以外にできない)。
+
+エンジンごとの差: Firefox・WebKit は、前面にない相手のページのタイマー・描画が、1 秒単位に間引かれる。そのため、2 人の画面を同時に動かすテストは、この 2 つで、待ち時間を長くしてある(`playwright.config.ts`)。通らないものを黙って飛ばすことはせず、除くときは、テストの中に理由を書く(`e2e/performance.spec.ts` は、前面の画面の遅さを測るため、Chromium だけ)。WebKit は、Windows の手元では遅く、不安定なことがある。確認は、Linux の CI で行う。
 
 ## 画面(フロント)の起動
 
