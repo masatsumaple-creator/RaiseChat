@@ -107,7 +107,10 @@ export function registerInvitationRoutes(app: FastifyInstance, deps: InvitationR
     '/api/workspaces/:ws/invitations',
     { preHandler: requireOwner(db) },
     async (request, reply): Promise<InvitationCreatedResponse> => {
-      const { expiresInDays, maxUses } = parseWith(createInvitationSchema, request.body ?? {});
+      const { expiresInDays, maxUses } = parseWith(
+        createInvitationSchema,
+        request.body === undefined ? {} : request.body,
+      );
       const token = generateSessionToken();
       const [row] = await db
         .insert(invitations)

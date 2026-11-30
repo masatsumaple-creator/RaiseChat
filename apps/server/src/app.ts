@@ -3,7 +3,7 @@ import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config';
 import type { Db } from './db/client';
-import { AppError, registerErrorHandling } from './errors';
+import { AppError, frameworkErrorBody, registerErrorHandling } from './errors';
 import { RateLimiter } from './rate-limit';
 import { registerAuthRoutes } from './routes/auth';
 import { registerAttachmentFileRoutes } from './routes/attachment-files';
@@ -41,6 +41,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** WebSocket(Socket.IO)の基盤。REST の処理から、ルームの更新と通知を行う(設計書 §6) */
     realtime: Realtime;
+    /** 登録されたルートの一覧(HEAD は除く)。網羅のテストが、実際のルートを機械的に確かめるために使う */
+    registeredRoutes: Array<{ method: string; url: string }>;
   }
 }
 
@@ -76,8 +78,23 @@ export function buildApp({
             },
             ...(logStream ? { stream: logStream } : {}),
           },
+    frameworkErrors: (error, _request, reply) => {
+      const { status, body } = frameworkErrorBody(error);
+      return (reply as { code(c: number): { send(b: never): unknown } })
+        .code(status)
+        .send(body as never);
+    },
     // 未設定なら false(ヘッダを無視して、接続元のアドレスを使う)
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
+  });
+
+  // 登録されたルートを記録する(ルートを足して、セキュリティの網羅のテストに入れ忘れると、そのテストが失敗する)
+  const registeredRoutes: Array<{ method: string; url: string }> = [];
+  app.decorate('registeredRoutes', registeredRoutes);
+  app.addHook('onRoute', (route) => {
+    for (const method of [route.method].flat()) {
+      if (method !== 'HEAD') registeredRoutes.push({ method, url: route.url });
+    }
   });
 
   registerErrorHandling(app);
