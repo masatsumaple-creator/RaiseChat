@@ -23,7 +23,7 @@ export const passwordSchema = z
   });
 
 /** POST /auth/register の本文(FR-001) */
-export const registerRequestSchema = z.object({
+export const registerRequestSchema = z.strictObject({
   username: usernameSchema,
   password: passwordSchema,
 });
@@ -50,7 +50,7 @@ export interface RegisterResponse {
  * ユーザー名とパスワードの形式は、ここでは検証しない(形式の違反と、認証の失敗を、見分けられないようにするため)。
  * 長さの上限だけは設ける(ハッシュ計算の負荷と、レート制限のキーの大きさを抑えるため)。
  */
-export const loginRequestSchema = z.object({
+export const loginRequestSchema = z.strictObject({
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(256),
 });
@@ -61,7 +61,7 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
  * ユーザー名とコードの形式は、ここでは検証しない(形式の違反と、認証の失敗を、見分けられないようにするため。ログインと同じ)。
  * 新しいパスワードは、登録と同じ基準(8〜128 文字)。この検証は、コードを確かめる前で、コードを消費しない。
  */
-export const recoverRequestSchema = z.object({
+export const recoverRequestSchema = z.strictObject({
   username: z.string().min(1).max(64),
   recoveryCode: z.string().min(1).max(128),
   newPassword: passwordSchema,

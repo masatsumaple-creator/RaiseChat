@@ -32,7 +32,7 @@ const userIdSchema = z.uuid();
 
 /**
  * multipart から、画像のファイルを 1 つだけ読み取る。フィールド名は file。
- * 上限を超えたら 413。ファイルが 0 個、または 2 個以上なら 400。
+ * 上限を超えたら 413。ファイルが 0 個、または 2 個以上、または、ファイル以外の項目があれば 400。
  */
 async function readSingleFile(request: FastifyRequest): Promise<Buffer> {
   if (!request.isMultipart()) {
@@ -44,7 +44,14 @@ async function readSingleFile(request: FastifyRequest): Promise<Buffer> {
     // files は 2: 2 つ目を、ライブラリの上限(413)ではなく、こちらの検査(400)で、拒否するため
     limits: { fileSize: AVATAR_MAX_BYTES, files: 2, fields: 5, parts: 6 },
   })) {
-    if (part.type !== 'file') continue; // 文字のフィールドは、使わない
+    if (part.type !== 'file') {
+      // 余分な項目は、拒否する(投稿の multipart と同じ。FR-004)
+      throw new AppError(
+        400,
+        'bad_request',
+        'ファイルは、file という名前で、1 つだけ送ってください。',
+      );
+    }
     if (part.fieldname !== 'file' || data !== undefined) {
       part.file.resume();
       throw new AppError(
