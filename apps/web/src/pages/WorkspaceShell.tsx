@@ -2,10 +2,11 @@ import type { WorkspaceResponse } from '@raisechat/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link, Outlet, useMatch, useOutletContext, useParams } from 'react-router-dom';
-import { channelsKey, listChannels } from '../api/channels';
+import { channelsKey, listChannels, listThreads, threadsKey } from '../api/channels';
 import { ApiError } from '../api/client';
 import { getWorkspace, useWorkspaces, workspaceKey } from '../api/workspaces';
 import { clearLastWorkspace, getLastWorkspace, setLastWorkspace } from '../auth/last-workspace';
+import { totalThreadUnread } from '../chat/unread-cache';
 import { ChannelNav } from './ChannelNav';
 import { SearchBox } from './SearchBox';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -34,6 +35,14 @@ export function WorkspaceShell() {
     retry: false,
   });
 
+  // サイドバーの「スレッド」の項目の、未読の数(FR-401)
+  const threads = useQuery({
+    queryKey: threadsKey(wsId ?? ''),
+    queryFn: ({ signal }) => listThreads(wsId!, signal),
+    enabled: wsId !== undefined && workspace.isSuccess,
+    retry: false,
+  });
+
   useEffect(() => {
     if (!wsId) return;
     if (workspace.isSuccess) setLastWorkspace(wsId);
@@ -58,6 +67,7 @@ export function WorkspaceShell() {
             workspace={workspace.data}
             channels={channels.data}
             currentChannelId={currentChannelId}
+            threadUnreadCount={totalThreadUnread(threads.data)}
           />
         ) : null}
       </aside>

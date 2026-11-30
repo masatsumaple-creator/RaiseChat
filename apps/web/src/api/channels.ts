@@ -3,10 +3,13 @@ import type {
   ChannelMemberResponse,
   ChannelResponse,
   CreateChannelRequest,
+  MarkReadResponse,
+  MarkThreadReadResponse,
   MessagePageResponse,
   MessageResponse,
   ReactionSummary,
   ReplyPageResponse,
+  ThreadSummary,
 } from '@raisechat/shared';
 import { apiFetch } from './client';
 
@@ -116,3 +119,23 @@ export const listAdminChannels = (workspaceId: string, signal?: AbortSignal) =>
 /** チャンネルの削除(FR-303。オーナーのみ) */
 export const deleteChannel = (channelId: string) =>
   apiFetch<void>(`/api/channels/${channelId}`, { method: 'DELETE' });
+
+export const threadsKey = (workspaceId: string) => ['threads', workspaceId] as const;
+
+/** 自分が参加しているスレッドの一覧と、スレッドごとの、未読の返信の数(FR-401) */
+export const listThreads = (workspaceId: string, signal?: AbortSignal) =>
+  apiFetch<ThreadSummary[]>(`/api/workspaces/${workspaceId}/threads`, { signal });
+
+/** チャンネルの既読位置を更新する(FR-401)。見た中で、最新のトップレベルのメッセージの ID */
+export const markChannelRead = (channelId: string, messageId: number) =>
+  apiFetch<MarkReadResponse>(`/api/channels/${channelId}/read`, {
+    method: 'POST',
+    json: { messageId },
+  });
+
+/** スレッドの既読位置を更新する(FR-401)。見た中で、最新の返信の ID */
+export const markThreadRead = (rootId: number, messageId: number) =>
+  apiFetch<MarkThreadReadResponse>(`/api/messages/${rootId}/thread/read`, {
+    method: 'POST',
+    json: { messageId },
+  });

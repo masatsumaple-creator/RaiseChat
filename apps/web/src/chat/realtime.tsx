@@ -1,10 +1,22 @@
-import type { ChannelResponse, ServerToClientEvents, WorkspaceResponse } from '@raisechat/shared';
+import type {
+  ChannelResponse,
+  MeResponse,
+  ServerToClientEvents,
+  ThreadSummary,
+  WorkspaceResponse,
+} from '@raisechat/shared';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { pathAfterChannelDeleted, pathAfterWorkspaceRemoved } from './realtime-routing';
 import { io, type Socket } from 'socket.io-client';
-import { adminChannelsKey, channelMembersKey, channelsKey, messagesKey } from '../api/channels';
+import {
+  adminChannelsKey,
+  channelMembersKey,
+  channelsKey,
+  messagesKey,
+  threadsKey,
+} from '../api/channels';
 import { ME_QUERY_KEY } from '../api/me';
 import { kickedKey, membersKey, workspaceKey, WORKSPACES_KEY } from '../api/workspaces';
 import { clearLastWorkspace, getLastWorkspace } from '../auth/last-workspace';
@@ -28,6 +40,14 @@ import {
   updateReplyAuthor,
   type RepliesData,
 } from './replies-cache';
+import {
+  addChannelMention,
+  addChannelUnread,
+  applyThreadReply,
+  setChannelCounts,
+  setThreadUnread,
+} from './unread-cache';
+import { isViewingChannelLatest, isViewingThread } from './view-state';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
@@ -55,6 +75,40 @@ const RECONNECT_AFTER_SERVER_DISCONNECT_MS = 3000;
  * 受信したイベントを、クエリのキャッシュに反映する(設計書 §6.4)。
  * 未読数は、フェーズ 5 で扱う。ここでは、一覧を取り直す(無効化する)か、メッセージを加えるだけにする。
  */
+/** チャンネル・DM の一覧(channelsKey(ワークスペース))だけに、関数を適用する(管理の一覧・参加できる一覧には、触れない) */
+export function updateChannelLists(
+  queryClient: QueryClient,
+  fn: (list: ChannelResponse[] | undefined) => ChannelResponse[] | undefined,
+) {
+  queryClient.setQueriesData<ChannelResponse[]>(
+    { queryKey: ['channels'], predicate: (q) => q.queryKey.length === 2 },
+    fn,
+  );
+}
+
+/** 未読数・メンション数・スレッドの未読を、サーバーから取り直す(削除など、足し引きでは分からないとき) */
+function refetchCounts(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({
+    queryKey: ['channels'],
+    predicate: (q) => q.queryKey.length === 2,
+  });
+  void queryClient.invalidateQueries({ queryKey: ['threads'] });
+  void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+}
+
+/** キャッシュにあるチャンネルの一覧から、そのチャンネルのワークスペースの ID を引く(なければ、空の文字列) */
+function workspaceOfChannel(queryClient: QueryClient, channelId: string): string {
+  const lists = queryClient.getQueriesData<ChannelResponse[]>({
+    queryKey: ['channels'],
+    predicate: (q) => q.queryKey.length === 2,
+  });
+  for (const [, list] of lists) {
+    const found = list?.find((c) => c.id === channelId);
+    if (found) return found.workspaceId;
+  }
+  return '';
+}
+
 /** 画面の移動と、案内は、画面の側で行う(ルーターを使うため)。キャッシュの更新は、applyServerEvents が行う */
 export interface ServerEventHandlers {
   /** キックされた(workspace:removed)。name は、キャッシュにあったワークスペースの名前 */
@@ -69,6 +123,13 @@ export function applyServerEvents(
   handlers: ServerEventHandlers = {},
 ) {
   socket.on('message:created', (message) => {
+    // 未読数: 他の人の投稿で、いま、そのチャンネルの最新を見ているとき(見ている間は、既読にするため)を除いて、足す
+    if (
+      message.author.id !== queryClient.getQueryData<MeResponse>(ME_QUERY_KEY)?.id &&
+      !isViewingChannelLatest(message.channelId)
+    ) {
+      updateChannelLists(queryClient, (list) => addChannelUnread(list, message.channelId));
+    }
     const key = messagesKey(message.channelId);
     if (queryClient.getQueryData<MessagesData>(key) === undefined) {
       // 一覧を取得している最中(チャンネルを開いた直後)かもしれない。その応答は、この投稿より前の状態を
@@ -93,6 +154,8 @@ export function applyServerEvents(
     );
   });
   socket.on('message:deleted', ({ id, channelId, replyCount }) => {
+    // 未読数・メンション数は、削除で変わるため、取り直す(設計書 §6.4)
+    refetchCounts(queryClient);
     queryClient.setQueriesData<RepliesData>({ queryKey: ['replies'] }, (data) =>
       markParentDeleted(data, { id, replyCount }),
     );
@@ -102,6 +165,24 @@ export function applyServerEvents(
   });
   socket.on('thread:reply-created', ({ reply, replyCount }) => {
     if (reply.parentId === null) return;
+    // スレッドの未読: 一覧にあるスレッドは、他の人の返信で、未読に足す(いま、そのスレッドのパネルを見ているときを除く)。
+    // 一覧にないスレッドは、自分が参加者になったかが分からない(親の投稿者は、最初の返信で参加者になる)ので、取り直す
+    let found = true;
+    queryClient.setQueryData<ThreadSummary[]>(
+      threadsKey(workspaceOfChannel(queryClient, reply.channelId)),
+      (threads) => {
+        const result = applyThreadReply(
+          threads,
+          { id: reply.id, parentId: reply.parentId, authorId: reply.author.id },
+          replyCount,
+          queryClient.getQueryData<MeResponse>(ME_QUERY_KEY)?.id,
+          !isViewingThread(reply.parentId!),
+        );
+        found = result.found;
+        return result.threads;
+      },
+    );
+    if (!found) void queryClient.invalidateQueries({ queryKey: ['threads'] });
     // 開いているスレッドのパネルにも、加える(冪等)
     queryClient.setQueriesData<RepliesData>({ queryKey: ['replies'] }, (data) =>
       addReply(data, reply, replyCount),
@@ -117,6 +198,7 @@ export function applyServerEvents(
     );
   });
   socket.on('thread:reply-deleted', ({ id, channelId, parentId, replyCount }) => {
+    refetchCounts(queryClient);
     queryClient.setQueriesData<RepliesData>({ queryKey: ['replies'] }, (data) =>
       removeReply(data, { id, parentId, replyCount }),
     );
@@ -179,6 +261,30 @@ export function applyServerEvents(
     void queryClient.invalidateQueries({ queryKey: channelsKey(workspaceId) });
     void queryClient.invalidateQueries({ queryKey: adminChannelsKey(workspaceId) });
   });
+  // 自分宛のメンション(FR-402): そのチャンネルの、メンション数に足す
+  socket.on('mention:created', ({ channelId }) => {
+    updateChannelLists(queryClient, (list) => addChannelMention(list, channelId));
+    // ワークスペースの一覧(横断のバッジ)の数も、変わる
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+  });
+  // 既読位置の更新(別のタブ・端末の既読を、反映する。サーバーの値で置き換えるので、冪等)
+  socket.on('read:updated', (payload) => {
+    updateChannelLists(queryClient, (list) =>
+      setChannelCounts(
+        list,
+        payload.channelId,
+        payload.kind === 'channel'
+          ? { unreadCount: payload.unreadCount, mentionCount: payload.mentionCount }
+          : { mentionCount: payload.mentionCount },
+      ),
+    );
+    if (payload.kind === 'thread') {
+      queryClient.setQueryData<ThreadSummary[]>(threadsKey(payload.workspaceId), (threads) =>
+        setThreadUnread(threads, payload.rootId, payload.unreadCount),
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY, exact: true });
+  });
   socket.on('channel:created', (channel) => {
     void queryClient.invalidateQueries({ queryKey: channelsKey(channel.workspaceId) });
   });
@@ -216,6 +322,7 @@ export function applyServerEvents(
 export function resyncAfterReconnect(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
   void queryClient.invalidateQueries({ queryKey: ['channels'] });
+  void queryClient.invalidateQueries({ queryKey: ['threads'] });
   void queryClient.invalidateQueries({ queryKey: ['channel-members'] });
   queryClient.setQueriesData<MessagesData>({ queryKey: ['messages'] }, keepFirstPage);
   void queryClient.invalidateQueries({ queryKey: ['messages'] });

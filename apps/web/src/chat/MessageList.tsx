@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MessageResponse } from '@raisechat/shared';
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   addReaction,
   channelMembersKey,
@@ -8,6 +8,7 @@ import {
   editMessage,
   listChannelMembers,
   listMessages,
+  markChannelRead,
   messagesKey,
   postMessage,
   removeReaction,
@@ -22,6 +23,10 @@ import {
   toDisplayOrder,
   type MessagesData,
 } from './cache';
+import { updateChannelLists } from './realtime';
+import { setChannelCounts } from './unread-cache';
+import { useTabVisible } from './useTabVisible';
+import { setChannelAtLatest } from './view-state';
 import { MessageComposer } from './MessageComposer';
 import { MessageItem, type NameMap } from './MessageItem';
 
@@ -72,19 +77,49 @@ export function MessageList({
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const lastNewest = useRef<number | null>(null);
+  // 一覧の下端の近くにいるか(最新のメッセージまで、見えているか)。既読にする条件(FR-401。設計書 §12 の決めること(1))
+  const [atBottom, setAtBottom] = useState(true);
+  const visible = useTabVisible();
+  const markedRef = useRef(0);
 
   // 最初の表示と、最新を見ているときの新しい投稿で、下端へ移る
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || newestId === lastNewest.current) return;
-    if (lastNewest.current === null || stickToBottom.current) el.scrollTop = el.scrollHeight;
+    if (lastNewest.current === null || stickToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+      setAtBottom(true);
+    }
     lastNewest.current = newestId;
   }, [newestId]);
+
+  // 最新まで見えていて、タブが見えている間は、そのチャンネルの、新しい投稿を、未読に足さない(イベントの処理が、読む)
+  const viewingLatest = query.isSuccess && atBottom && visible;
+  useEffect(() => {
+    setChannelAtLatest(channelId, viewingLatest);
+    return () => setChannelAtLatest(channelId, false);
+  }, [channelId, viewingLatest]);
+
+  // 最新まで見えていて、タブが見えているとき、見た中で最新のメッセージまで、既読にする
+  useEffect(() => {
+    if (!viewingLatest || newestId === null || newestId <= markedRef.current) return;
+    const previous = markedRef.current;
+    markedRef.current = newestId;
+    markChannelRead(channelId, newestId).then(
+      (counts) =>
+        updateChannelLists(queryClient, (list) => setChannelCounts(list, channelId, counts)),
+      // 失敗したら、次の機会(新しい投稿・画面の復帰)に、もう一度、試す
+      () => {
+        if (markedRef.current === newestId) markedRef.current = previous;
+      },
+    );
+  }, [channelId, newestId, viewingLatest, queryClient]);
 
   function onScroll() {
     const el = scroller.current;
     if (!el) return;
     stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
+    setAtBottom(stickToBottom.current);
   }
 
   async function send(body: string, files: File[] = []) {
