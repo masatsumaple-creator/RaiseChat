@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newPerson, PASSWORD } from './helpers';
 
-// 注意: 再設定の試行は、同じ接続元(E2E では、すべて localhost)から、15 分に 30 回までに制限される(FR-005)。
-// この仕様は、1 回の実行で、約 6 回の試行をする。--repeat-each を使うときは、4 までにする(サーバーは、実行ごとに、
-// 起動し直すため、制限の記憶は、実行をまたがない)。超えると、429 の案内が出て、失敗する
+// 注意: 再設定の試行は、同じ接続元から 15 分に 30 回までに制限される(FR-005)が、E2E のサーバーは、同じ接続元(localhost)から何度も試すため、
+// 上限を引き上げている(RATE_LIMIT_FACTOR。apps/server/src/e2e.ts)。制限そのものは、結合テスト(recover.test.ts)で確かめている
 const NEW_PASSWORD = 'brand-new-password-1';
 const THIRD_PASSWORD = 'third-password-333';
 

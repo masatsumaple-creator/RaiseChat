@@ -31,6 +31,8 @@ process.env.DATABASE_URL = e2eUrl.toString();
 process.env.PORT ??= '3100';
 // E2E は、同じ接続元から、多くのユーザーを登録するため、登録の回数の上限を引き上げる
 process.env.REGISTER_RATE_LIMIT ??= '1000';
+// ログイン・再設定・招待の制限も、同じ接続元(127.0.0.1)から何度も試すため、引き上げる(--repeat-each で、制限に当たらないように)
+process.env.RATE_LIMIT_FACTOR ??= '1000';
 process.env.ALLOWED_ORIGIN ??= 'http://localhost:5273';
 process.env.STORAGE_DIR = await mkdtemp(join(tmpdir(), 'raisechat-e2e-'));
 

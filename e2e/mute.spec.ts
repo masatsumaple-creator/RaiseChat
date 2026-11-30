@@ -6,6 +6,7 @@ import {
   register,
   registerFromForm,
   sendMessage,
+  watchRealtimeConnected,
 } from './helpers';
 
 const channelNav = (page: Page) => page.getByRole('navigation', { name: 'チャンネル' });
@@ -102,8 +103,10 @@ test('別のタブで、ミュートすると、もう一方のタブにも、�
   await expect(owner.getByRole('heading', { name: '# random' })).toBeVisible();
 
   const second = await owner.context().newPage();
+  const connected = watchRealtimeConnected(second);
   await second.goto(owner.url());
   await expect(second.getByRole('heading', { name: '# random' })).toBeVisible();
+  await connected; // 接続の前に起きた変更は、届かない(Firefox は、接続が、やや遅い)
 
   await owner.getByRole('button', { name: 'ミュートする' }).click();
   await expect(second.getByRole('button', { name: 'ミュートを解除' })).toBeVisible();

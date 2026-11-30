@@ -48,3 +48,19 @@ export async function sendMessage(page: Page, text: string) {
   await box.fill(text);
   await box.press('Enter');
 }
+
+/**
+ * 画面を開く前に呼び、リアルタイムの接続(WebSocket)が確立するのを待つ約束を返す。
+ * 接続の前に起きた変更のイベントは届かない(つなぎ直したときは、一覧を取り直す)ので、
+ * 「別のタブへの反映」を確かめるテストは、相手のタブがつながってから操作する。
+ */
+export function watchRealtimeConnected(page: Page): Promise<void> {
+  return new Promise((resolve) => {
+    page.on('websocket', (ws) => {
+      // Socket.IO の接続の確立(CONNECT パケット。"40...")
+      ws.on('framereceived', (frame) => {
+        if (typeof frame.payload === 'string' && frame.payload.startsWith('40')) resolve();
+      });
+    });
+  });
+}
