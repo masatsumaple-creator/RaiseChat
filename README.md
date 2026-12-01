@@ -137,6 +137,28 @@ pnpm start           # サーバーを起動する(NODE_ENV=production のとき
 
 `SIGTERM`(`SIGINT`)で、新しい接続を止め、処理中のリクエストを終え、WebSocket を閉じ、DB の接続を閉じてから、終了する(15 秒で終わらなければ、強制終了。終了コード 1)。プロセス管理(systemd・Docker など)の停止の猶予は、15 秒より長くする。
 
+## Render へのデプロイ(無料プラン。講座・学習用)
+
+設定は `render.yaml`(Blueprint)にまとめてある。Web Service 1 つと、PostgreSQL 1 つ(どちらも無料プラン)を、作る。
+
+### 手順
+
+1. Render にサインアップし、GitHub のこのリポジトリへのアクセスを許可する
+2. ダッシュボードで「New +」→「Blueprint」→ このリポジトリを選ぶ(ブランチは `main`)
+3. 入力を求められる `ALLOWED_ORIGIN` に、このサービスの URL を入れる: `https://raisechat.onrender.com`(サービス名が使用済みで、末尾に文字が付いたときは、画面に出た URL に、後で直す。`https://` から始め、末尾に `/` を付けない)
+4. 「Apply」(作成)を押す。ビルドと、初回のデプロイが始まる(数分)。ログに `Your service is live` が出たら完了
+5. 画面の URL(`https://<サービス名>.onrender.com`)を開く。登録して、ワークスペースを作る
+6. `ALLOWED_ORIGIN` を直すときは、サービスの「Environment」で値を変えて保存する(自動で、再デプロイされる)
+
+### 構成と、無料プランの制限
+
+- ビルド: `pnpm install --frozen-lockfile --prod=false && pnpm build`。起動: `pnpm db:migrate && pnpm start`(起動のたびに、マイグレーションを適用する)
+- **添付・アバター**: 無料の Web Service には永続ディスクがなく、再デプロイ・再起動・停止のあとで、消える(`STORAGE_DIR` は `/tmp` の下)。残したいときは、有料プランの Persistent Disk を付けて、`STORAGE_DIR` をそこに向ける
+- **停止と再開**: 無料の Web Service は、しばらく使わないと止まる。次の最初のアクセスは、起動に 1 分ほどかかり、その間は WebSocket も切れる(つなぎ直しで、自動で戻る)
+- **PostgreSQL**: 無料プランには、期限・容量の制限がある(期限が切れたら、作り直す)。DB のバックアップは、Render の機能(有料プラン)か、外部接続用の URL を使った `pnpm backup`(下の「バックアップと復元」)
+- **インスタンスは 1 つ**: レート制限と WebSocket のルームが、メモリ上にあるため、台数は増やさない
+- **TRUSTED_PROXIES**: Render のプロキシの背後に置くため、プライベートのアドレス範囲を、信頼する設定にしてある。接続元のアドレスが、レート制限に正しく使われているかは、ログの `remoteAddress`(リクエストのログ)で確認できる。全員が同じアドレスに見えるときは、その範囲を、`TRUSTED_PROXIES` に加える
+
 ## バックアップと復元
 
 保存するもの: **DB**(PostgreSQL)と、**添付の実体**(`STORAGE_DIR`)。どちらも、一緒に戻せる組で持つ。

@@ -1,0 +1,36 @@
+# Render へのデプロイの設定(Blueprint)。手順は README「Render へのデプロイ」
+# 無料プランの構成: Web Service 1 つ + PostgreSQL 1 つ。
+# 注意: 無料の Web Service には、永続ディスクがない。添付・アバターは、再デプロイ・再起動で消える(講座・学習用の割り切り)
+databases:
+  - name: raisechat-db
+    plan: free
+    postgresMajorVersion: '16'
+
+services:
+  - type: web
+    name: raisechat
+    runtime: node
+    plan: free
+    # devDependencies(画面のビルドの vite、実行の tsx)も必要なので、--prod=false を付ける
+    buildCommand: npm install -g pnpm@12.23.0 && pnpm install --frozen-lockfile --prod=false && pnpm build
+    # 起動のたびに、マイグレーションを適用する(適用済みのものは、飛ばされる)
+    startCommand: pnpm db:migrate && pnpm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: raisechat-db
+          property: connectionString
+      # このサービスの URL(https://<サービス名>.onrender.com)。作成時に、入力を求められる
+      - key: ALLOWED_ORIGIN
+        sync: false
+      # 無料プランは、永続ディスクがない。再デプロイで、消える
+      - key: STORAGE_DIR
+        value: /tmp/raisechat-storage
+      # Render のプロキシ(リバースプロキシ)の背後。プライベートのアドレスからの X-Forwarded-For を信頼する(README で、確認の方法を説明)
+      - key: TRUSTED_PROXIES
+        value: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
