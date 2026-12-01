@@ -471,6 +471,12 @@ ul[aria-label='スレッドの親'] {
   display: block;
   border-radius: 0.8rem;
 }
+.attachment-image,
+.attachment-image:hover:not(:disabled),
+.attachment-image:active:not(:disabled) {
+  transform: none;
+  transition: none;
+}
 .attachment-image {
   padding: 0 !important;
   border: none !important;
